@@ -288,8 +288,14 @@ export function TrainerPortalView() {
                       >
                         {hasInjury ? client.injuries : "Cleared"}
                       </span>
-                      <span className="font-label text-label-md text-light-on-surface-variant truncate">
-                        {client.assigned_trainer_name ?? "Unassigned"}
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-label text-label-sm font-semibold ${
+                          client.subscription_tier === "premium"
+                            ? "bg-sage-green text-light-on-primary"
+                            : "bg-light-surface-container text-light-on-surface-variant"
+                        }`}
+                      >
+                        {client.subscription_tier === "premium" ? "AI Premium" : "Basic"}
                       </span>
                     </div>
                   </button>
@@ -323,12 +329,24 @@ export function TrainerPortalView() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={generatingAi || mutating || !targetMember}
+                    disabled={
+                      generatingAi ||
+                      mutating ||
+                      !targetMember ||
+                      targetMember.subscription_tier !== "premium"
+                    }
                     onClick={() => void handleGenerateAiPlan()}
-                    className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded bg-light-primary-container text-light-on-primary-container border border-sage-green shadow-sm transition-transform duration-state-change hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                    title={
+                      targetMember && targetMember.subscription_tier !== "premium"
+                        ? "Requires member to hold AI Premium subscription"
+                        : "Generate injury-safe split with Gemini AI"
+                    }
+                    className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded bg-light-primary-container text-light-on-primary-container border border-sage-green shadow-sm transition-transform duration-state-change hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      auto_awesome
+                      {targetMember && targetMember.subscription_tier !== "premium"
+                        ? "lock"
+                        : "auto_awesome"}
                     </span>
                     <span className="font-label text-label-lg">
                       {generatingAi ? "Generating..." : "✨ Generate AI Plan"}
@@ -387,6 +405,16 @@ export function TrainerPortalView() {
                   />
                 </label>
               </div>
+              {targetMember && targetMember.subscription_tier !== "premium" ? (
+                <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-body text-body-md text-light-on-surface-variant flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] text-terracotta-amber shrink-0" aria-hidden="true">
+                    lock
+                  </span>
+                  <span>
+                    <strong className="text-light-on-surface">{targetMember.full_name}</strong> is on <strong className="text-light-on-surface">Basic Training</strong>. Gemini AI plan generation requires an <strong className="text-sage-green">AI Premium</strong> subscription (you can still manually edit &amp; publish sets/reps below).
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             {error ? (

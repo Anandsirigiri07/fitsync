@@ -9,10 +9,12 @@ const { auth } = NextAuth(authConfig);
 export const proxy = auth((req) => {
   const { pathname } = req.nextUrl;
 
-  // Allow Auth.js endpoints, health check, and Next internals
+  // Allow Auth.js endpoints, health check, public pricing, and Next internals
   if (
     pathname.startsWith("/api/auth") ||
     pathname === "/api/health" ||
+    pathname === "/pricing" ||
+    pathname === "/subscriptions" ||
     pathname.startsWith("/_next")
   ) {
     return NextResponse.next();

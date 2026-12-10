@@ -4,10 +4,12 @@ import { handleApiError, HttpError, notFound, ok } from "@/lib/http";
 import {
   getActiveWorkoutPlanForMember,
   getProfileById,
+  incrementSubscriptionAiUsage,
   insertReadinessLog,
   updateWorkoutPlan,
 } from "@/lib/queries";
 import { requireAuth } from "@/lib/rbac";
+import { isAiPremiumTier } from "@/lib/subscriptions";
 import { rebalanceWorkoutSchema } from "@/lib/validators";
 import type { RebalanceWorkoutResult, WorkoutRoutineDay } from "@/types/fitsync";
 
@@ -55,11 +57,16 @@ export async function POST(request: NextRequest) {
     }
 
     const needsRecoveryRebalance =
-      input.sorenessScore >= 4 || input.sleepScore <= 2;
+      input.mode !== "log_only" &&
+      (input.sorenessScore >= 4 || input.sleepScore <= 2);
 
     if (!needsRecoveryRebalance) {
       const note =
-        "Readiness within normal baseline — proceeding with scheduled workout.";
+        input.mode === "log_only"
+          ? isAiPremiumTier(member.subscription_tier)
+            ? "Manual readiness check-in logged."
+            : "Readiness logged under Basic Training plan. Upgrade to AI Premium for automatic AI recovery rebalancing."
+          : "Readiness within normal baseline — proceeding with scheduled workout.";
       const log = await insertReadinessLog({
         memberId: input.memberId,
         sleepScore: input.sleepScore,
@@ -77,6 +84,14 @@ export async function POST(request: NextRequest) {
         adjusted_day: null,
       };
       return ok(payload);
+    }
+
+    if (!isAiPremiumTier(member.subscription_tier)) {
+      throw new HttpError(
+        403,
+        "AI Fatigue Auto-Rebalancing & Recovery Analysis requires an AI Premium subscription. Upgrade on the Subscription Plans page.",
+        "SUBSCRIPTION_REQUIRED"
+      );
     }
 
     if (!activePlan || activePlan.routines.length === 0) {
@@ -113,6 +128,7 @@ export async function POST(request: NextRequest) {
         trainerNotified: true,
         aiAdjustmentNote: rebalanced.ai_adjustment_note,
       }),
+      incrementSubscriptionAiUsage(input.memberId),
     ]);
 
     const result: RebalanceWorkoutResult = {

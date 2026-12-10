@@ -135,6 +135,7 @@ async function seed() {
       injuries: "Lower back pain",
       password_hash: memberDemoHash,
       created_by_admin: false,
+      subscription_tier: "premium",
     },
     {
       id: SEED_IDS.MEMBER_SNEHA,
@@ -147,6 +148,7 @@ async function seed() {
       injuries: "Left knee strain",
       password_hash: memberDemoHash,
       created_by_admin: false,
+      subscription_tier: "basic",
     },
     {
       id: SEED_IDS.MEMBER_ARJUN,
@@ -159,6 +161,7 @@ async function seed() {
       injuries: "None",
       password_hash: memberDemoHash,
       created_by_admin: false,
+      subscription_tier: "premium",
     },
   ];
 
@@ -175,7 +178,9 @@ async function seed() {
         fitness_goal,
         injuries,
         password_hash,
-        created_by_admin
+        created_by_admin,
+        subscription_tier,
+        subscription_status
       )
       VALUES (
         ${p.id},
@@ -187,7 +192,9 @@ async function seed() {
         ${p.fitness_goal},
         ${p.injuries},
         ${p.password_hash},
-        ${p.created_by_admin}
+        ${p.created_by_admin},
+        ${"subscription_tier" in p ? p.subscription_tier : "basic"},
+        'active'
       )
       ON CONFLICT (email) DO UPDATE SET
         full_name = EXCLUDED.full_name,
@@ -197,7 +204,9 @@ async function seed() {
         fitness_goal = EXCLUDED.fitness_goal,
         injuries = EXCLUDED.injuries,
         password_hash = COALESCE(EXCLUDED.password_hash, profiles.password_hash),
-        created_by_admin = EXCLUDED.created_by_admin
+        created_by_admin = EXCLUDED.created_by_admin,
+        subscription_tier = EXCLUDED.subscription_tier,
+        subscription_status = 'active'
       RETURNING id
     `) as Array<{ id: string }>;
     resolvedIds.set(p.email, rows[0].id);
@@ -492,6 +501,53 @@ async function seed() {
       )
     `;
   }
+
+  console.log("6/6 Seeding member subscription plans (Basic vs AI Premium)...");
+  const subsSeed = [
+    { memberId: rahulId, tier: "premium", amount: 49, aiCredits: 5, monthsAgo: 3 },
+    { memberId: snehaId, tier: "basic", amount: 19, aiCredits: 0, monthsAgo: 2 },
+    { memberId: arjunId, tier: "premium", amount: 49, aiCredits: 3, monthsAgo: 1 },
+  ] as const;
+
+  for (const sub of subsSeed) {
+    await sql`
+      UPDATE subscriptions
+      SET status = 'cancelled', updated_at = NOW()
+      WHERE member_id = ${sub.memberId} AND status = 'active' AND plan_tier <> ${sub.tier}
+    `;
+
+    await sql`
+      INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used, started_at, updated_at)
+      SELECT
+        ${sub.memberId},
+        ${sub.tier},
+        'active',
+        ${sub.amount},
+        ${sub.aiCredits},
+        NOW() - (${sub.monthsAgo}::int * INTERVAL '1 month'),
+        NOW()
+      WHERE NOT EXISTS (
+        SELECT 1 FROM subscriptions WHERE member_id = ${sub.memberId} AND status = 'active'
+      )
+    `;
+  }
+
+  // Ensure Sneha's historical pre-subscription log isn't marked AI-notified if basic, or add historical Basic->Premium upgrade trail for trend graph
+  await sql`
+    INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used, started_at, updated_at)
+    SELECT
+      ${rahulId},
+      'basic',
+      'cancelled',
+      19,
+      0,
+      NOW() - INTERVAL '4 months',
+      NOW() - INTERVAL '3 months'
+    WHERE NOT EXISTS (
+      SELECT 1 FROM subscriptions
+      WHERE member_id = ${rahulId} AND status = 'cancelled' AND plan_tier = 'basic'
+    )
+  `;
 
   console.log("FitSync AI database schema applied and demo data seeded successfully!");
 }

@@ -12,12 +12,18 @@ CREATE TABLE IF NOT EXISTS profiles (
   injuries TEXT,
   password_hash TEXT,
   created_by_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  subscription_tier TEXT NOT NULL DEFAULT 'basic' CHECK (subscription_tier IN ('basic', 'premium')),
+  subscription_status TEXT NOT NULL DEFAULT 'active' CHECK (subscription_status IN ('active', 'past_due', 'cancelled')),
+  subscription_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Upgrade path for databases created before auth columns were added
+-- Upgrade path for databases created before auth/subscription columns were added
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS created_by_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS subscription_tier TEXT NOT NULL DEFAULT 'basic';
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS subscription_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_email_lower
   ON profiles (LOWER(email))
@@ -90,3 +96,21 @@ CREATE INDEX IF NOT EXISTS idx_schedules_trainer_time
 
 CREATE INDEX IF NOT EXISTS idx_schedules_zone_time
   ON schedules (zone, start_time, end_time);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  plan_tier TEXT NOT NULL CHECK (plan_tier IN ('basic', 'premium')),
+  status TEXT NOT NULL CHECK (status IN ('active', 'cancelled')) DEFAULT 'active',
+  monthly_amount INT NOT NULL CHECK (monthly_amount >= 0),
+  ai_credits_used INT NOT NULL DEFAULT 0,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_active_member
+  ON subscriptions (member_id)
+  WHERE status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_subscriptions_started_at
+  ON subscriptions (started_at ASC);

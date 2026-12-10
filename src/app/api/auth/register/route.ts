@@ -37,7 +37,9 @@ export async function POST(request: NextRequest) {
         fitness_goal,
         injuries,
         password_hash,
-        created_by_admin
+        created_by_admin,
+        subscription_tier,
+        subscription_status
       )
       VALUES (
         ${input.full_name},
@@ -46,7 +48,9 @@ export async function POST(request: NextRequest) {
         ${input.fitness_goal},
         ${input.injuries},
         ${passwordHash},
-        FALSE
+        FALSE,
+        'basic',
+        'active'
       )
       RETURNING
         id,
@@ -58,8 +62,16 @@ export async function POST(request: NextRequest) {
         fitness_goal,
         injuries,
         created_by_admin,
+        subscription_tier,
+        subscription_status,
         created_at
     `) as Array<Record<string, unknown>>;
+
+    const createdMemberId = String(rows[0].id);
+    await sql`
+      INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used)
+      VALUES (${createdMemberId}, 'basic', 'active', 19, 0)
+    `;
 
     return created({ member: rows[0] });
   } catch (error) {

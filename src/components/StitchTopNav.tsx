@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/hooks/useAuth";
 import type { UserRole } from "@/types/fitsync";
@@ -90,8 +91,20 @@ export function StitchTopNav({
         </nav>
       </div>
 
-      {/* Right: User Badge + Sign Out */}
+      {/* Right: Plans Link + User Badge + Sign Out */}
       <div className="flex items-center gap-2.5 shrink-0">
+        <Link
+          href={activePortal === "admin" ? "/admin?tab=subscriptions" : "/pricing"}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary-container border border-sage-green/40 font-label text-label-md text-sage-green font-semibold hover:bg-sage-green hover:text-light-on-primary transition-colors duration-state-change"
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            workspace_premium
+          </span>
+          <span className="hidden sm:inline">
+            {activePortal === "admin" ? "Subscriptions & Graphs" : "AI Plans"}
+          </span>
+        </Link>
+
         <div className="relative group">
           <button
             type="button"

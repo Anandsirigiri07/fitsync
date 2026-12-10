@@ -8,6 +8,33 @@ export type WorkoutPlanStatus = "draft" | "published";
 
 export type FitnessLevel = "Beginner" | "Intermediate" | "Advanced";
 
+export type SubscriptionTier = "basic" | "premium";
+
+export type SubscriptionStatus = "active" | "past_due" | "cancelled";
+
+export interface SubscriptionPlanCatalogItem {
+  tier: SubscriptionTier;
+  name: string;
+  tagline: string;
+  monthly_price: number;
+  currency: "USD";
+  badge: string;
+  ai_enabled: boolean;
+  features: string[];
+  limitations: string[];
+}
+
+export interface MemberSubscriptionRecord {
+  id: string;
+  member_id: string;
+  plan_tier: SubscriptionTier;
+  status: "active" | "cancelled";
+  monthly_amount: number;
+  ai_credits_used: number;
+  started_at: string;
+  updated_at: string;
+}
+
 export interface Profile {
   id: string;
   full_name: string;
@@ -18,6 +45,9 @@ export interface Profile {
   fitness_goal: string | null;
   injuries: string | null;
   created_by_admin?: boolean;
+  subscription_tier?: SubscriptionTier;
+  subscription_status?: SubscriptionStatus;
+  subscription_updated_at?: string;
   created_at: string;
 }
 
@@ -163,6 +193,7 @@ export interface CreateMemberInput {
   fitness_goal?: string;
   injuries?: string;
   trainer_id?: string;
+  subscription_tier?: SubscriptionTier;
 }
 
 export interface UpdateMemberInput {
@@ -213,6 +244,57 @@ export interface RebalanceWorkoutInput {
   sorenessScore: number;
   dayName?: string;
   notes?: string;
+  mode?: "auto_rebalance" | "log_only";
+}
+
+export interface SubscriptionSummary {
+  total_members: number;
+  basic_count: number;
+  premium_count: number;
+  premium_adoption_pct: number;
+  monthly_recurring_revenue: number;
+  total_ai_analyses_run: number;
+  total_ai_plans_generated: number;
+  total_ai_rebalances_run: number;
+  total_basic_checkins: number;
+  avg_readiness_score: number;
+}
+
+export interface SubscriptionMemberRow {
+  member_id: string;
+  full_name: string;
+  email: string | null;
+  injuries: string | null;
+  fitness_goal: string | null;
+  subscription_tier: SubscriptionTier;
+  subscription_status: SubscriptionStatus;
+  monthly_amount: number;
+  ai_credits_used: number;
+  readiness_logs_count: number;
+  ai_adjusted_logs_count: number;
+  started_at: string;
+}
+
+export interface SubscriptionTrendPoint {
+  month: string;
+  basic_count: number;
+  premium_count: number;
+  mrr: number;
+  ai_analyses: number;
+}
+
+export interface SubscriptionsOverviewResponse {
+  plans: SubscriptionPlanCatalogItem[];
+  summary: SubscriptionSummary;
+  members: SubscriptionMemberRow[];
+  trends: SubscriptionTrendPoint[];
+}
+
+export interface MySubscriptionResponse {
+  current_tier: SubscriptionTier;
+  subscription_status: SubscriptionStatus;
+  active_subscription: MemberSubscriptionRecord | null;
+  plans: SubscriptionPlanCatalogItem[];
 }
 
 export interface RebalanceWorkoutResult {

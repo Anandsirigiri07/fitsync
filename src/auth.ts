@@ -79,7 +79,9 @@ async function createMemberProfile(params: {
       role,
       fitness_goal,
       injuries,
-      created_by_admin
+      created_by_admin,
+      subscription_tier,
+      subscription_status
     )
     VALUES (
       ${params.fullName},
@@ -87,10 +89,23 @@ async function createMemberProfile(params: {
       'member',
       'General Fitness',
       'None',
-      FALSE
+      FALSE,
+      'basic',
+      'active'
     )
     RETURNING id, full_name, email, role, password_hash
   `) as ProfileAuthRow[];
+
+  if (rows[0]?.id) {
+    await sql`
+      INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used)
+      SELECT ${rows[0].id}, 'basic', 'active', 19, 0
+      WHERE NOT EXISTS (
+        SELECT 1 FROM subscriptions WHERE member_id = ${rows[0].id} AND status = 'active'
+      )
+    `;
+  }
+
   return rows[0];
 }
 

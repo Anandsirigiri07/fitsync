@@ -29,6 +29,9 @@ export async function getAuthenticatedProfile(): Promise<Profile | null> {
       fitness_goal,
       injuries,
       created_by_admin,
+      subscription_tier,
+      subscription_status,
+      subscription_updated_at,
       created_at
     FROM profiles
     WHERE LOWER(email) = ${normalized}

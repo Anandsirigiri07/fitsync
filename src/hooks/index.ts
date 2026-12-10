@@ -10,6 +10,10 @@ export {
   type UseSchedulesOptions,
   type UseSchedulesResult,
 } from "./useSchedules";
+export {
+  useSubscriptions,
+  type UseSubscriptionsResult,
+} from "./useSubscriptions";
 export { useTrainers, type UseTrainersResult } from "./useTrainers";
 export { useWorkoutPlan, type UseWorkoutPlanResult } from "./useWorkoutPlan";
 export { useDemoRole } from "@/context/RoleContext";

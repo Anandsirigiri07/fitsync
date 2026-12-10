@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { StitchTopNav } from "@/components/StitchTopNav";
-import { useAuth, useSchedules, useWorkoutPlan } from "@/hooks";
+import { useAuth, useSchedules, useSubscriptions, useWorkoutPlan } from "@/hooks";
 
 const SLEEP_META: Record<
   number,
@@ -76,6 +77,7 @@ function formatSlotTime(iso: string): string {
 
 export function MemberPortalView() {
   const { user } = useAuth();
+  const { currentTier, isAiPremium } = useSubscriptions();
   const {
     activePlan,
     stats,
@@ -221,7 +223,7 @@ export function MemberPortalView() {
     }));
   }, [stats]);
 
-  const handleCheckIn = async () => {
+  const handleCheckIn = async (forceLogOnly = false) => {
     if (!user?.id) return;
     setRebalancingFade(true);
     try {
@@ -230,6 +232,7 @@ export function MemberPortalView() {
         sleepScore,
         sorenessScore,
         dayName: activeDay?.day,
+        mode: forceLogOnly || !isAiPremium ? "log_only" : "auto_rebalance",
       });
     } finally {
       setTimeout(() => setRebalancingFade(false), 200);
@@ -265,16 +268,28 @@ export function MemberPortalView() {
                 How is your body feeling before today&apos;s session?
               </h1>
             </div>
-            <span
-              className={`px-3 py-1 rounded-full font-label text-label-md tabular-nums self-start sm:self-center ${
-                needsRecovery
-                  ? "bg-terracotta-container text-on-terracotta-container"
-                  : "bg-light-primary-container text-light-on-primary-container"
-              }`}
-            >
-              Readiness: {needsRecovery ? "Caution" : "Good"} · {sorenessScore}/5
-              Soreness
-            </span>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+              <Link
+                href="/pricing"
+                className={`px-3 py-1 rounded-full font-label text-label-md font-semibold transition-colors ${
+                  isAiPremium
+                    ? "bg-sage-green text-light-on-primary hover:bg-sage-green-hover"
+                    : "bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-sage-green"
+                }`}
+              >
+                {currentTier === "premium" ? "★ AI Premium Active" : "Basic Plan · Upgrade AI"}
+              </Link>
+              <span
+                className={`px-3 py-1 rounded-full font-label text-label-md tabular-nums ${
+                  needsRecovery
+                    ? "bg-terracotta-container text-on-terracotta-container"
+                    : "bg-light-primary-container text-light-on-primary-container"
+                }`}
+              >
+                Readiness: {needsRecovery ? "Caution" : "Good"} · {sorenessScore}/5
+                Soreness
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -357,40 +372,77 @@ export function MemberPortalView() {
 
           {/* Alert or Check-in Action Banner */}
           {needsRecovery ? (
-            <div
-              style={{ backgroundColor: "#FDF4F0", borderColor: "#D97757" }}
-              className="animate-slide-down border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-terracotta-amber text-on-warning shrink-0">
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    warning
-                  </span>
-                </span>
-                <p className="font-body text-body-md text-on-terracotta-container">
-                  <strong className="font-semibold">
-                    Fatigue / soreness detected (Sleep {sleepScore}/5, Soreness{" "}
-                    {sorenessScore}/5).
-                  </strong>{" "}
-                  Let Gemini 3.5 Flash-Lite protect your recovery and notify your coach.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={planMutating}
-                onClick={() => void handleCheckIn()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-surface text-on-terracotta-container border border-terracotta-amber font-label text-label-lg shadow-sm hover:bg-terracotta-container transition-all duration-state-change shrink-0 disabled:opacity-60"
+            isAiPremium ? (
+              <div
+                style={{ backgroundColor: "#FDF4F0", borderColor: "#D97757" }}
+                className="animate-slide-down border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  auto_awesome
-                </span>
-                <span>
-                  {planMutating
-                    ? "Rebalancing..."
-                    : "Auto-Rebalance Today's Workout"}
-                </span>
-              </button>
-            </div>
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-terracotta-amber text-on-warning shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      warning
+                    </span>
+                  </span>
+                  <p className="font-body text-body-md text-on-terracotta-container">
+                    <strong className="font-semibold">
+                      Fatigue / soreness detected (Sleep {sleepScore}/5, Soreness{" "}
+                      {sorenessScore}/5).
+                    </strong>{" "}
+                    Let Gemini 3.5 Flash-Lite protect your recovery and notify your coach.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={planMutating}
+                  onClick={() => void handleCheckIn(false)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-surface text-on-terracotta-container border border-terracotta-amber font-label text-label-lg shadow-sm hover:bg-terracotta-container transition-all duration-state-change shrink-0 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    auto_awesome
+                  </span>
+                  <span>
+                    {planMutating
+                      ? "Rebalancing..."
+                      : "Auto-Rebalance Today's Workout"}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="animate-slide-down bg-light-surface-container-low border border-light-outline-variant rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container text-light-on-surface-variant shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      lock
+                    </span>
+                  </span>
+                  <p className="font-body text-body-md text-light-on-surface">
+                    <strong className="font-semibold">
+                      High fatigue detected — AI Recovery Analysis requires AI Premium.
+                    </strong>{" "}
+                    Under Basic Training you can log your score manually or upgrade to auto-rebalance today&apos;s session and alert your coach.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={planMutating}
+                    onClick={() => void handleCheckIn(true)}
+                    className="px-3.5 py-2 rounded bg-light-surface border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low disabled:opacity-60"
+                  >
+                    {planMutating ? "Saving..." : "Log Score Only"}
+                  </button>
+                  <Link
+                    href="/pricing"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-sage-green text-light-on-primary font-label text-label-md font-semibold hover:bg-sage-green-hover"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      workspace_premium
+                    </span>
+                    <span>Upgrade for AI</span>
+                  </Link>
+                </div>
+              </div>
+            )
           ) : (
             <div className="flex items-center justify-between gap-3 bg-light-primary-container border border-sage-green/40 rounded-lg p-3.5">
               <p className="font-body text-body-md text-light-on-primary-container">
@@ -399,7 +451,7 @@ export function MemberPortalView() {
               <button
                 type="button"
                 disabled={planMutating}
-                onClick={() => void handleCheckIn()}
+                onClick={() => void handleCheckIn(true)}
                 className="px-4 py-2 rounded bg-sage-green text-light-on-primary font-label text-label-md font-semibold hover:bg-sage-green-hover disabled:opacity-60 shrink-0"
               >
                 {planMutating ? "Saving..." : "Log Readiness Check-In"}

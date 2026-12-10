@@ -1,8 +1,13 @@
 import { NextRequest } from "next/server";
 import { generateAdaptiveWorkoutPlan } from "@/lib/gemini";
-import { created, handleApiError, notFound } from "@/lib/http";
-import { getProfileById, saveGeneratedWorkoutPlan } from "@/lib/queries";
+import { created, handleApiError, HttpError, notFound } from "@/lib/http";
+import {
+  getProfileById,
+  incrementSubscriptionAiUsage,
+  saveGeneratedWorkoutPlan,
+} from "@/lib/queries";
 import { requireRole } from "@/lib/rbac";
+import { isAiPremiumTier } from "@/lib/subscriptions";
 import { generatePlanSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
@@ -23,6 +28,14 @@ export async function POST(request: NextRequest) {
       return notFound("Trainer profile not found.");
     }
 
+    if (!isAiPremiumTier(member.subscription_tier)) {
+      throw new HttpError(
+        403,
+        `${member.full_name} is currently on the Basic Training plan. AI Workout & Injury Analysis requires an AI Premium subscription.`,
+        "SUBSCRIPTION_REQUIRED"
+      );
+    }
+
     const generated = await generateAdaptiveWorkoutPlan({
       memberName: member.full_name,
       fitnessGoal: input.fitnessGoal,
@@ -40,6 +53,8 @@ export async function POST(request: NextRequest) {
       routines: generated.routines,
       status: input.status,
     });
+
+    await incrementSubscriptionAiUsage(input.memberId);
 
     return created({ plan });
   } catch (error) {

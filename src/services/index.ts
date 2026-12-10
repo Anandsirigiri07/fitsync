@@ -19,6 +19,11 @@ export {
   type FetchSchedulesParams,
 } from "./scheduleService";
 export {
+  fetchSubscriptions,
+  updateSubscriptionTier,
+  type SubscriptionApiResponse,
+} from "./subscriptionService";
+export {
   fetchWorkoutPlans,
   fetchWorkoutStats,
   generateWorkoutPlan,

@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { StitchTopNav } from "@/components/StitchTopNav";
 import { UserAvatar } from "@/components/UserAvatar";
-import { useMembers, useSchedules, useTrainers } from "@/hooks";
-import type { ScheduleCategory } from "@/types/fitsync";
+import { OwnerSubscriptionsPanel } from "@/components/portals/OwnerSubscriptionsPanel";
+import { useMembers, useSchedules, useSubscriptions, useTrainers } from "@/hooks";
+import type { ScheduleCategory, SubscriptionTier } from "@/types/fitsync";
 
 function formatTimeParts(iso: string): { time: string; period: string; dateLabel: string } {
   const d = new Date(iso);
@@ -31,7 +32,13 @@ function durationMinutes(startIso: string, endIso: string): number {
   );
 }
 
-export function AdminPortalView() {
+interface AdminPortalViewProps {
+  initialTab?: "operations" | "subscriptions";
+}
+
+export function AdminPortalView({
+  initialTab = "operations",
+}: AdminPortalViewProps = {}) {
   const { members, addMember, assignMemberTrainer, mutating: memberMutating } =
     useMembers();
   const { trainers, alerts, addTrainer, mutating: trainerMutating } =
@@ -44,6 +51,21 @@ export function AdminPortalView() {
     createSchedule,
     clearError: clearSchedError,
   } = useSchedules({ includeBookings: true });
+  const {
+    summary: subSummary,
+    members: subMembers,
+    trends: subTrends,
+    loading: subLoading,
+    mutating: subMutating,
+    error: subError,
+    lastMessage: subMessage,
+    switchPlan: switchMemberSubscriptionPlan,
+    refetch: refetchSubscriptions,
+  } = useSubscriptions();
+
+  const [portalTab, setPortalTab] = useState<"operations" | "subscriptions">(
+    initialTab
+  );
 
   // Roster tabs ('members' | 'trainers')
   const [rosterTab, setRosterTab] = useState<"members" | "trainers">("members");
@@ -62,6 +84,7 @@ export function AdminPortalView() {
   const [memberGoal, setMemberGoal] = useState("Posture & Core Stability");
   const [memberInjury, setMemberInjury] = useState("None");
   const [memberTrainerId, setMemberTrainerId] = useState("");
+  const [memberTier, setMemberTier] = useState<SubscriptionTier>("basic");
 
   // Create Trainer form (Owner-only POST /api/admin/create-trainer)
   const [trainerName, setTrainerName] = useState("");
@@ -92,6 +115,14 @@ export function AdminPortalView() {
       setExpandedMemberId(members[0].id);
     }
   }, [expandedMemberId, members]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam === "subscriptions") {
+      setPortalTab("subscriptions");
+    }
+  }, []);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -143,11 +174,14 @@ export function AdminPortalView() {
         fitness_goal: memberGoal,
         injuries: memberInjury || "None",
         trainer_id: memberTrainerId || trainers[0]?.id,
+        subscription_tier: memberTier,
       });
-      setToastMsg(`Onboarded ${created.full_name} and synced to Neon.`);
+      await refetchSubscriptions();
+      setToastMsg(`Onboarded ${created.full_name} (${memberTier === "premium" ? "AI Premium" : "Basic"}) and synced to Neon.`);
       setMemberName("");
       setMemberEmail("");
       setMemberInjury("None");
+      setMemberTier("basic");
       closeDrawer();
     } catch (err) {
       setDrawerError(
@@ -253,6 +287,74 @@ export function AdminPortalView() {
             </button>
           </div>
         </div>
+
+        {/* Owner Sub-Portal Navigation Tabs */}
+        <div
+          role="tablist"
+          aria-label="Center Manager Sections"
+          className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-light-surface border border-light-outline-variant shadow-sm self-start"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={portalTab === "operations"}
+            onClick={() => setPortalTab("operations")}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-md font-label text-label-lg transition-colors ${
+              portalTab === "operations"
+                ? "bg-sage-green text-light-on-primary font-semibold shadow-sm"
+                : "text-light-on-surface-variant hover:text-light-on-surface"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              space_dashboard
+            </span>
+            <span>Overview &amp; Schedule</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={portalTab === "subscriptions"}
+            onClick={() => setPortalTab("subscriptions")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md font-label text-label-lg transition-colors ${
+              portalTab === "subscriptions"
+                ? "bg-sage-green text-light-on-primary font-semibold shadow-sm"
+                : "text-light-on-surface-variant hover:text-light-on-surface"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              analytics
+            </span>
+            <span>Subscriptions &amp; AI Graphs</span>
+            {subSummary ? (
+              <span
+                className={`px-2 py-0.5 rounded-full text-label-sm tabular-nums ${
+                  portalTab === "subscriptions"
+                    ? "bg-light-on-primary/20 text-light-on-primary"
+                    : "bg-light-primary-container text-sage-green"
+                }`}
+              >
+                ${subSummary.monthly_recurring_revenue}/mo
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        {portalTab === "subscriptions" ? (
+          <OwnerSubscriptionsPanel
+            summary={subSummary}
+            members={subMembers}
+            trends={subTrends}
+            loading={subLoading}
+            mutating={subMutating}
+            error={subError}
+            lastMessage={subMessage}
+            onSwitchMemberPlan={async (memberId, planTier) => {
+              await switchMemberSubscriptionPlan(planTier, memberId);
+            }}
+          />
+        ) : (
+          <>
 
         {/* Recovery Alert Strip if trainers were auto-notified */}
         {alerts.length > 0 ? (
@@ -625,14 +727,23 @@ export function AdminPortalView() {
                       </button>
                       {isExpanded ? (
                         <div className="px-3.5 pb-3.5 pt-2.5 border-t border-light-outline-variant flex flex-col gap-2.5">
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="px-2 py-0.5 rounded bg-light-primary-container text-light-on-primary-container font-label text-label-md">
                               {m.assigned_trainer_name ?? "Unassigned"}
                             </span>
-                            <span className="font-label text-label-md text-light-on-surface-variant truncate">
-                              {m.email}
+                            <span
+                              className={`px-2 py-0.5 rounded font-label text-label-sm font-semibold ${
+                                m.subscription_tier === "premium"
+                                  ? "bg-sage-green text-light-on-primary"
+                                  : "bg-light-surface-container text-light-on-surface-variant"
+                              }`}
+                            >
+                              {m.subscription_tier === "premium" ? "AI Premium ($49)" : "Basic ($19)"}
                             </span>
                           </div>
+                          <span className="font-label text-label-md text-light-on-surface-variant truncate">
+                            {m.email}
+                          </span>
                           {trainers.length > 0 ? (
                             <label className="flex items-center justify-between gap-2 font-label text-label-md text-light-on-surface-variant">
                               <span>Assign coach:</span>
@@ -696,6 +807,8 @@ export function AdminPortalView() {
             )}
           </aside>
         </div>
+          </>
+        )}
       </main>
 
       {/* Slide-in Drawer Backdrop */}
@@ -800,6 +913,19 @@ export function AdminPortalView() {
                     placeholder="None, Lower back pain, Left knee strain"
                     className="rounded border-light-outline-variant font-body text-body-md focus:border-sage-green focus:ring-sage-green"
                   />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Subscription Plan
+                  </span>
+                  <select
+                    value={memberTier}
+                    onChange={(e) => setMemberTier(e.target.value as SubscriptionTier)}
+                    className="rounded border-light-outline-variant font-body text-body-md focus:border-sage-green focus:ring-sage-green"
+                  >
+                    <option value="basic">Basic Training ($19/mo · Normal Training)</option>
+                    <option value="premium">AI Premium ($49/mo · Full Gemini AI Analysis)</option>
+                  </select>
                 </label>
               </div>
             </div>
