@@ -158,7 +158,7 @@ function buildStarterRoutinesForMember(
 
 export function TrainerPortalView() {
   const { user } = useAuth();
-  const { members, editMember } = useMembers();
+  const { members, loading: membersLoading, editMember } = useMembers();
   const { alerts, trainers } = useTrainers();
 
   const sortedMembers = useMemo(() => {
@@ -191,6 +191,7 @@ export function TrainerPortalView() {
     latestAvoidWorkouts,
     latestRecoveryTips,
     latestConditionNote,
+    loading: planLoading,
     mutating,
     error,
     createPlan,
@@ -204,8 +205,25 @@ export function TrainerPortalView() {
   const [hasUnsavedLocalDraft, setHasUnsavedLocalDraft] = useState(false);
   const [hasDirtyEdits, setHasDirtyEdits] = useState(false);
   const hasDirtyEditsRef = useRef(false);
+  const hasUnsavedLocalDraftRef = useRef(false);
   const lastMemberIdRef = useRef<string | undefined>(undefined);
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
+
+  const markDirty = (unsavedLocal = false) => {
+    hasDirtyEditsRef.current = true;
+    setHasDirtyEdits(true);
+    if (unsavedLocal) {
+      hasUnsavedLocalDraftRef.current = true;
+      setHasUnsavedLocalDraft(true);
+    }
+  };
+
+  const clearDirty = () => {
+    hasDirtyEditsRef.current = false;
+    hasUnsavedLocalDraftRef.current = false;
+    setHasDirtyEdits(false);
+    setHasUnsavedLocalDraft(false);
+  };
   const [alertDismissed, setAlertDismissed] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
 
@@ -241,24 +259,19 @@ export function TrainerPortalView() {
     targetMember?.preferred_days,
   ]);
 
-  useEffect(() => {
-    hasDirtyEditsRef.current = hasDirtyEdits;
-  }, [hasDirtyEdits]);
-
   // Sync active plan into editor (without overwriting in-progress trainer edits on background polls)
   useEffect(() => {
     const memberChanged = lastMemberIdRef.current !== targetMember?.id;
     lastMemberIdRef.current = targetMember?.id;
 
-    if (!memberChanged && (hasDirtyEditsRef.current || hasUnsavedLocalDraft)) {
+    if (!memberChanged && (hasDirtyEditsRef.current || hasUnsavedLocalDraftRef.current)) {
       return;
     }
 
     if (activePlan) {
       setDraftTitle(activePlan.plan_title);
       setDraftRoutines(activePlan.routines);
-      setHasUnsavedLocalDraft(false);
-      setHasDirtyEdits(false);
+      clearDirty();
       setSelectedDayIdx((idx) =>
         memberChanged || idx >= activePlan.routines.length ? 0 : idx
       );
@@ -269,11 +282,10 @@ export function TrainerPortalView() {
           : "Adaptive Workout Plan"
       );
       setDraftRoutines([]);
-      setHasUnsavedLocalDraft(false);
-      setHasDirtyEdits(false);
+      clearDirty();
       setSelectedDayIdx(0);
     }
-  }, [activePlan?.id, activePlan?.updated_at, targetMember?.id, hasUnsavedLocalDraft]);
+  }, [activePlan?.id, activePlan?.updated_at, targetMember?.id]);
 
   useEffect(() => {
     return () => {
@@ -294,7 +306,7 @@ export function TrainerPortalView() {
     field: "sets" | "reps",
     delta: number
   ) => {
-    setHasDirtyEdits(true);
+    markDirty();
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -320,7 +332,7 @@ export function TrainerPortalView() {
     exerciseId: string,
     patch: Partial<WorkoutExercise>
   ) => {
-    setHasDirtyEdits(true);
+    markDirty();
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -335,7 +347,7 @@ export function TrainerPortalView() {
   };
 
   const removeExercise = (exerciseId: string) => {
-    setHasDirtyEdits(true);
+    markDirty();
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -349,7 +361,7 @@ export function TrainerPortalView() {
   };
 
   const handleAddExercise = () => {
-    setHasDirtyEdits(true);
+    markDirty();
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -374,7 +386,7 @@ export function TrainerPortalView() {
   };
 
   const handleAddDay = () => {
-    setHasDirtyEdits(true);
+    markDirty();
     const nextIdx = draftRoutines.length;
     const nextDayName = WEEK_DAYS[nextIdx] ?? `Day ${nextIdx + 1}`;
     setDraftRoutines((prev) => [
@@ -400,7 +412,7 @@ export function TrainerPortalView() {
   };
 
   const updateDayFocus = (focusText: string) => {
-    setHasDirtyEdits(true);
+    markDirty();
     setDraftRoutines((prev) =>
       prev.map((day, idx) =>
         idx === selectedDayIdx ? { ...day, focus: focusText } : day
@@ -462,8 +474,7 @@ export function TrainerPortalView() {
       `${targetMember.full_name} — ${injuriesInput !== "None" ? "Injury-Safe Coach Split" : goalInput}`
     );
     setDraftRoutines(starter);
-    setHasUnsavedLocalDraft(true);
-    setHasDirtyEdits(true);
+    markDirty(true);
     setSelectedDayIdx(0);
     setPublishToast(
       `Loaded injury-aware manual template for ${targetMember.full_name}. Customize exercises below and click Publish!`
@@ -487,8 +498,7 @@ export function TrainerPortalView() {
       });
       setDraftTitle(plan.plan_title);
       setDraftRoutines(plan.routines);
-      setHasUnsavedLocalDraft(false);
-      setHasDirtyEdits(false);
+      clearDirty();
       setSelectedDayIdx(0);
       setPublishToast(
         `AI draft "${plan.plan_title}" generated around "${injuriesInput}". Review & click Publish Plan to Member!`
@@ -541,8 +551,7 @@ export function TrainerPortalView() {
 
     setDraftTitle(saved.plan_title);
     setDraftRoutines(saved.routines);
-    setHasUnsavedLocalDraft(false);
-    setHasDirtyEdits(false);
+    clearDirty();
 
     setPublishToast(
       status === "published"
@@ -551,6 +560,10 @@ export function TrainerPortalView() {
     );
   };
 
+  const isClientPlanLoading =
+    membersLoading ||
+    !targetMember ||
+    (planLoading && !activePlan && !hasUnsavedLocalDraft);
   const topAlert = alerts[0];
   const hasProAi = Boolean(
     targetMember && hasAiPlanGeneratorAccess(targetMember.subscription_tier)
@@ -737,12 +750,13 @@ export function TrainerPortalView() {
                     <input
                       type="text"
                       aria-label="Workout Plan Title"
-                      value={draftTitle}
+                      disabled={isClientPlanLoading}
+                      value={isClientPlanLoading ? "Loading client plan..." : draftTitle}
                       onChange={(e) => {
-                        setHasDirtyEdits(true);
+                        markDirty();
                         setDraftTitle(e.target.value);
                       }}
-                      className="font-headline text-headline-lg text-light-on-surface bg-transparent border-0 border-b border-transparent hover:border-light-outline-variant focus:border-sage-green focus:ring-0 px-0 py-0.5 flex-1 min-w-[260px]"
+                      className="font-headline text-headline-lg text-light-on-surface bg-transparent border-0 border-b border-transparent hover:border-light-outline-variant focus:border-sage-green focus:ring-0 px-0 py-0.5 flex-1 min-w-[260px] disabled:opacity-60"
                     />
                     {hasDirtyEdits || hasUnsavedLocalDraft ? (
                       <span className="px-2.5 py-0.5 rounded-full text-label-sm font-semibold uppercase bg-amber-container text-on-amber-container">
