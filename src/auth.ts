@@ -99,7 +99,7 @@ async function createMemberProfile(params: {
   if (rows[0]?.id) {
     await sql`
       INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used)
-      SELECT ${rows[0].id}, 'basic', 'active', 19, 0
+      SELECT ${rows[0].id}, 'basic', 'active', 299, 0
       WHERE NOT EXISTS (
         SELECT 1 FROM subscriptions WHERE member_id = ${rows[0].id} AND status = 'active'
       )

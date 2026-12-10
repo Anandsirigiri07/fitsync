@@ -9,7 +9,7 @@ import {
   updateWorkoutPlan,
 } from "@/lib/queries";
 import { requireAuth } from "@/lib/rbac";
-import { isAiPremiumTier } from "@/lib/subscriptions";
+import { hasAiRebalanceAccess } from "@/lib/subscriptions";
 import { rebalanceWorkoutSchema } from "@/lib/validators";
 import type { RebalanceWorkoutResult, WorkoutRoutineDay } from "@/types/fitsync";
 
@@ -63,9 +63,9 @@ export async function POST(request: NextRequest) {
     if (!needsRecoveryRebalance) {
       const note =
         input.mode === "log_only"
-          ? isAiPremiumTier(member.subscription_tier)
+          ? hasAiRebalanceAccess(member.subscription_tier)
             ? "Manual readiness check-in logged."
-            : "Readiness logged under Basic Training plan. Upgrade to AI Premium for automatic AI recovery rebalancing."
+            : "Readiness logged under Basic Training (₹299/mo). Upgrade to Plus (₹1,000/mo) or Pro (₹2,000/mo) for automatic AI recovery rebalancing."
           : "Readiness within normal baseline — proceeding with scheduled workout.";
       const log = await insertReadinessLog({
         memberId: input.memberId,
@@ -86,10 +86,10 @@ export async function POST(request: NextRequest) {
       return ok(payload);
     }
 
-    if (!isAiPremiumTier(member.subscription_tier)) {
+    if (!hasAiRebalanceAccess(member.subscription_tier)) {
       throw new HttpError(
         403,
-        "AI Fatigue Auto-Rebalancing & Recovery Analysis requires an AI Premium subscription. Upgrade on the Subscription Plans page.",
+        "AI Fatigue Auto-Rebalancing requires Plus (₹1,000/mo) or Pro (₹2,000/mo). Upgrade on the Subscription Plans page.",
         "SUBSCRIPTION_REQUIRED"
       );
     }

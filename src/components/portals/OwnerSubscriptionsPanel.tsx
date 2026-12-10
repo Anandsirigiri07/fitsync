@@ -3,6 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import { UserAvatar } from "@/components/UserAvatar";
+import {
+  formatRupees,
+  getTierLabel,
+  hasAnyAiAccess,
+} from "@/lib/subscriptions";
 import type {
   SubscriptionMemberRow,
   SubscriptionSummary,
@@ -32,21 +37,28 @@ export function OwnerSubscriptionsPanel({
   onSwitchMemberPlan,
 }: OwnerSubscriptionsPanelProps) {
   const mrr = summary?.monthly_recurring_revenue ?? 0;
-  const premiumPct = summary?.premium_adoption_pct ?? 0;
+  const aiPct = summary?.ai_adoption_pct ?? 0;
   const basicCount = summary?.basic_count ?? 0;
-  const premiumCount = summary?.premium_count ?? 0;
+  const plusCount = summary?.plus_count ?? 0;
+  const proCount = summary?.pro_count ?? 0;
   const totalMembers = summary?.total_members ?? members.length;
 
   const ringCirc = 163.36;
-  const ringOffset = (ringCirc * (1 - premiumPct / 100)).toFixed(2);
+  const ringOffset = (ringCirc * (1 - aiPct / 100)).toFixed(2);
 
   const donutRadius = 46;
   const donutCirc = 2 * Math.PI * donutRadius;
-  const premiumShare = totalMembers > 0 ? premiumCount / totalMembers : 0;
-  const premiumStroke = (donutCirc * premiumShare).toFixed(2);
+  const proShare = totalMembers > 0 ? proCount / totalMembers : 0;
+  const plusAndProShare =
+    totalMembers > 0 ? (proCount + plusCount) / totalMembers : 0;
+  const proStroke = (donutCirc * proShare).toFixed(2);
+  const plusAndProStroke = (donutCirc * plusAndProShare).toFixed(2);
 
-  const maxTrendMrr = Math.max(50, ...trends.map((t) => t.mrr));
-  const maxTrendMembers = Math.max(2, ...trends.map((t) => t.basic_count + t.premium_count));
+  const maxTrendMrr = Math.max(2000, ...trends.map((t) => t.mrr));
+  const maxTrendMembers = Math.max(
+    2,
+    ...trends.map((t) => t.basic_count + t.plus_count + t.pro_count)
+  );
 
   const aiPlans = summary?.total_ai_plans_generated ?? 0;
   const aiRebalances = summary?.total_ai_rebalances_run ?? 0;
@@ -92,10 +104,10 @@ export function OwnerSubscriptionsPanel({
           </div>
           <div>
             <p className="font-headline text-display-lg text-light-on-surface tabular-nums">
-              ${mrr}
+              {formatRupees(mrr)}
             </p>
             <p className="font-body text-body-md text-light-on-surface-variant mt-1">
-              ${premiumCount * 49} Premium + ${basicCount * 19} Basic
+              {formatRupees(proCount * 2000)} Pro · {formatRupees(plusCount * 1000)} Plus · {formatRupees(basicCount * 299)} Basic
             </p>
           </div>
         </article>
@@ -103,13 +115,13 @@ export function OwnerSubscriptionsPanel({
         <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-5 shadow-sm flex items-center justify-between gap-4">
           <div>
             <p className="font-label text-label-md text-light-on-surface-variant mb-1">
-              AI Premium Adoption
+              AI Plan Adoption
             </p>
             <p className="font-headline text-display-lg text-light-on-surface tabular-nums">
-              {premiumPct}%
+              {aiPct}%
             </p>
             <p className="font-label text-label-md text-light-on-primary-container mt-1">
-              {premiumCount} of {totalMembers} members
+              {proCount} Pro · {plusCount} Plus ({proCount + plusCount}/{totalMembers})
             </p>
           </div>
           <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
@@ -183,17 +195,21 @@ export function OwnerSubscriptionsPanel({
                 Subscription &amp; MRR Growth (6 Months)
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant">
-                Monthly active Basic ($19) vs. AI Premium ($49) subscribers and recurring revenue.
+                Monthly Pro (₹2,000), Plus (₹1,000) &amp; Basic (₹299) subscribers and recurring revenue.
               </p>
             </div>
-            <div className="flex items-center gap-3 font-label text-label-sm">
+            <div className="flex flex-wrap items-center gap-3 font-label text-label-sm">
               <span className="inline-flex items-center gap-1.5 text-light-on-surface">
                 <span className="w-2.5 h-2.5 rounded-sm bg-sage-green" />
-                AI Premium ($49)
+                Pro (₹2,000)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-light-on-surface">
+                <span className="w-2.5 h-2.5 rounded-sm bg-terracotta-amber" />
+                Plus (₹1,000)
               </span>
               <span className="inline-flex items-center gap-1.5 text-light-on-surface-variant">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#9CA3AF]" />
-                Basic ($19)
+                Basic (₹299)
               </span>
             </div>
           </div>
@@ -203,10 +219,10 @@ export function OwnerSubscriptionsPanel({
           ) : (
             <div className="flex flex-col gap-3">
               <svg
-                viewBox="0 0 560 220"
+                viewBox="0 0 580 220"
                 className="w-full h-56 overflow-visible"
                 role="img"
-                aria-label="6-month subscription stacked bar and MRR chart"
+                aria-label="6-month subscription stacked bar and MRR chart in Rupees"
               >
                 {/* Horizontal gridlines */}
                 {[0, 0.25, 0.5, 0.75, 1].map((step) => {
@@ -215,63 +231,81 @@ export function OwnerSubscriptionsPanel({
                   return (
                     <g key={step}>
                       <line
-                        x1="40"
+                        x1="56"
                         y1={y}
-                        x2="540"
+                        x2="560"
                         y2={y}
                         stroke="#E5E7EB"
                         strokeDasharray={step === 0 ? undefined : "3 3"}
                       />
                       <text
-                        x="32"
+                        x="48"
                         y={y + 4}
                         textAnchor="end"
                         fill="#6B7280"
-                        fontSize="11"
+                        fontSize="10"
                       >
-                        ${val}
+                        {formatRupees(val)}
                       </text>
                     </g>
                   );
                 })}
 
                 {trends.map((point, idx) => {
-                  const slotWidth = 500 / Math.max(1, trends.length);
-                  const cx = 40 + idx * slotWidth + slotWidth / 2;
+                  const slotWidth = 504 / Math.max(1, trends.length);
+                  const cx = 56 + idx * slotWidth + slotWidth / 2;
                   const barWidth = 34;
 
-                  const totalSubs = point.basic_count + point.premium_count;
+                  const totalSubs =
+                    point.basic_count + point.plus_count + point.pro_count;
                   const totalBarH = (totalSubs / maxTrendMembers) * 95;
-                  const premH =
-                    totalSubs > 0
-                      ? (point.premium_count / totalSubs) * totalBarH
-                      : 0;
-                  const basicH = totalBarH - premH;
+                  const proH =
+                    totalSubs > 0 ? (point.pro_count / totalSubs) * totalBarH : 0;
+                  const plusH =
+                    totalSubs > 0 ? (point.plus_count / totalSubs) * totalBarH : 0;
+                  const basicH = Math.max(0, totalBarH - proH - plusH);
 
-                  const premY = 175 - premH;
-                  const basicY = premY - basicH;
+                  const proY = 175 - proH;
+                  const plusY = proY - plusH;
+                  const basicY = plusY - basicH;
                   const mrrDotY = 175 - (point.mrr / maxTrendMrr) * 140;
 
                   const nextPoint = trends[idx + 1];
-                  const nextCx = 40 + (idx + 1) * slotWidth + slotWidth / 2;
+                  const nextCx = 56 + (idx + 1) * slotWidth + slotWidth / 2;
                   const nextDotY = nextPoint
                     ? 175 - (nextPoint.mrr / maxTrendMrr) * 140
                     : mrrDotY;
 
                   return (
                     <g key={point.month}>
-                      {/* AI Premium Bar (Bottom) */}
-                      {premH > 0 ? (
+                      {/* Pro AI Bar (Bottom) */}
+                      {proH > 0 ? (
                         <rect
                           x={cx - barWidth / 2}
-                          y={premY}
+                          y={proY}
                           width={barWidth}
-                          height={premH}
-                          rx="4"
+                          height={proH}
+                          rx="3"
                           fill="#4A7C59"
                         >
                           <title>
-                            {point.month}: {point.premium_count} AI Premium · ${point.mrr} MRR
+                            {point.month}: {point.pro_count} Pro · {formatRupees(point.mrr)} MRR
+                          </title>
+                        </rect>
+                      ) : null}
+
+                      {/* Plus AI Bar (Middle Stack) */}
+                      {plusH > 0 ? (
+                        <rect
+                          x={cx - barWidth / 2}
+                          y={plusY}
+                          width={barWidth}
+                          height={plusH}
+                          rx="3"
+                          fill="#D97757"
+                        >
+                          <title>
+                            {point.month}: {point.plus_count} Plus · {formatRupees(point.mrr)} MRR
                           </title>
                         </rect>
                       ) : null}
@@ -283,11 +317,11 @@ export function OwnerSubscriptionsPanel({
                           y={basicY}
                           width={barWidth}
                           height={basicH}
-                          rx="4"
+                          rx="3"
                           fill="#9CA3AF"
                         >
                           <title>
-                            {point.month}: {point.basic_count} Basic · ${point.mrr} MRR
+                            {point.month}: {point.basic_count} Basic · {formatRupees(point.mrr)} MRR
                           </title>
                         </rect>
                       ) : null}
@@ -312,7 +346,7 @@ export function OwnerSubscriptionsPanel({
                         stroke="#FFFFFF"
                         strokeWidth="1.5"
                       >
-                        <title>{point.month} MRR: ${point.mrr}</title>
+                        <title>{point.month} MRR: {formatRupees(point.mrr)}</title>
                       </circle>
 
                       <text
@@ -320,10 +354,10 @@ export function OwnerSubscriptionsPanel({
                         y={mrrDotY - 10}
                         textAnchor="middle"
                         fill="#B4532A"
-                        fontSize="11"
+                        fontSize="10"
                         fontWeight="600"
                       >
-                        ${point.mrr}
+                        {formatRupees(point.mrr)}
                       </text>
 
                       <text
@@ -343,7 +377,7 @@ export function OwnerSubscriptionsPanel({
               <div className="flex items-center justify-between text-label-md text-light-on-surface-variant border-t border-light-outline-variant pt-2.5">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-3 h-0.5 bg-terracotta-amber inline-block" />
-                  Orange line tracks monthly recurring revenue ($ MRR)
+                  Orange line tracks monthly recurring revenue (₹ MRR)
                 </span>
                 <Link
                   href="/pricing"
@@ -366,7 +400,7 @@ export function OwnerSubscriptionsPanel({
               Tier Split &amp; AI Analysis Breakdown
             </h2>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Distribution of paying tiers and AI feature engagement.
+              Distribution of Pro, Plus, Basic tiers and AI engagement.
             </p>
           </div>
 
@@ -386,18 +420,26 @@ export function OwnerSubscriptionsPanel({
                   cy="56"
                   r={donutRadius}
                   fill="none"
+                  stroke="#D97757"
+                  strokeWidth="12"
+                  strokeDasharray={`${plusAndProStroke} ${donutCirc.toFixed(2)}`}
+                />
+                <circle
+                  cx="56"
+                  cy="56"
+                  r={donutRadius}
+                  fill="none"
                   stroke="#4A7C59"
                   strokeWidth="12"
-                  strokeDasharray={`${premiumStroke} ${donutCirc.toFixed(2)}`}
-                  strokeLinecap="round"
+                  strokeDasharray={`${proStroke} ${donutCirc.toFixed(2)}`}
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-headline text-headline-md text-light-on-surface tabular-nums">
-                  {premiumPct}%
+                  {aiPct}%
                 </span>
                 <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Premium
+                  AI Tiers
                 </span>
               </div>
             </div>
@@ -406,14 +448,21 @@ export function OwnerSubscriptionsPanel({
               <div className="flex items-center justify-between text-body-md">
                 <span className="inline-flex items-center gap-1.5 text-light-on-surface">
                   <span className="w-2.5 h-2.5 rounded-full bg-sage-green" />
-                  AI Premium ($49)
+                  Pro Complete AI (₹2,000)
                 </span>
-                <span className="font-semibold tabular-nums">{premiumCount}</span>
+                <span className="font-semibold tabular-nums">{proCount}</span>
+              </div>
+              <div className="flex items-center justify-between text-body-md">
+                <span className="inline-flex items-center gap-1.5 text-light-on-surface">
+                  <span className="w-2.5 h-2.5 rounded-full bg-terracotta-amber" />
+                  Plus Recovery AI (₹1,000)
+                </span>
+                <span className="font-semibold tabular-nums">{plusCount}</span>
               </div>
               <div className="flex items-center justify-between text-body-md">
                 <span className="inline-flex items-center gap-1.5 text-light-on-surface-variant">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#D1D5DB]" />
-                  Basic Training ($19)
+                  Basic Training (₹299)
                 </span>
                 <span className="font-semibold tabular-nums">{basicCount}</span>
               </div>
@@ -459,7 +508,7 @@ export function OwnerSubscriptionsPanel({
               Member Subscriptions &amp; AI Access Control
             </h2>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Upgrade or downgrade any member between Normal Training (Basic) and Full AI Analysis (AI Premium).
+              Switch any member between Basic (₹299), Plus Recovery AI (₹1,000), and Pro Complete AI (₹2,000).
             </p>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant tabular-nums">
@@ -480,13 +529,14 @@ export function OwnerSubscriptionsPanel({
           </thead>
           <tbody className="divide-y divide-light-outline-variant">
             {members.map((m) => {
-              const isPrem = m.subscription_tier === "premium";
-              const nextTier: SubscriptionTier = isPrem ? "basic" : "premium";
+              const hasAi = hasAnyAiAccess(m.subscription_tier);
+              const isPro = m.subscription_tier === "pro";
+              const isPlus = m.subscription_tier === "plus";
               return (
                 <tr key={m.member_id}>
                   <td className="py-3 pr-4">
                     <div className="flex items-center gap-2.5">
-                      <UserAvatar name={m.full_name} size="sm" variant={isPrem ? "sage" : "terracotta"} />
+                      <UserAvatar name={m.full_name} size="sm" variant={hasAi ? "sage" : "terracotta"} />
                       <div>
                         <p className="font-title text-title-md text-light-on-surface">
                           {m.full_name}
@@ -506,36 +556,52 @@ export function OwnerSubscriptionsPanel({
                   <td className="py-3 px-3">
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-md font-semibold ${
-                        isPrem
+                        isPro
                           ? "bg-light-primary-container text-sage-green border border-sage-green/40"
-                          : "bg-light-surface-container text-light-on-surface-variant"
+                          : isPlus
+                            ? "bg-terracotta-container text-on-terracotta-container border border-terracotta-amber/40"
+                            : "bg-light-surface-container text-light-on-surface-variant"
                       }`}
                     >
                       <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                        {isPrem ? "auto_awesome" : "fitness_center"}
+                        {isPro ? "auto_awesome" : isPlus ? "bolt" : "fitness_center"}
                       </span>
-                      {isPrem ? "AI Premium" : "Basic Training"}
+                      {getTierLabel(m.subscription_tier)}
                     </span>
                   </td>
                   <td className="py-3 px-3 tabular-nums font-medium">
-                    ${m.monthly_amount}/mo
+                    {formatRupees(m.monthly_amount)}/mo
                   </td>
                   <td className="py-3 px-3 tabular-nums">
                     {m.ai_credits_used} AI runs ({m.readiness_logs_count} check-ins)
                   </td>
                   <td className="py-3 pl-3 text-right">
-                    <button
-                      type="button"
-                      disabled={mutating}
-                      onClick={() => void onSwitchMemberPlan(m.member_id, nextTier)}
-                      className={`px-3 py-1.5 rounded font-label text-label-md font-semibold transition-colors disabled:opacity-60 ${
-                        isPrem
-                          ? "bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface"
-                          : "bg-sage-green text-light-on-primary hover:bg-sage-green-hover"
-                      }`}
-                    >
-                      {isPrem ? "Downgrade to Basic" : "Upgrade to AI Premium"}
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      {(
+                        [
+                          { tier: "basic" as SubscriptionTier, label: "Basic ₹299" },
+                          { tier: "plus" as SubscriptionTier, label: "Plus ₹1k" },
+                          { tier: "pro" as SubscriptionTier, label: "Pro ₹2k" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = m.subscription_tier === opt.tier;
+                        return (
+                          <button
+                            key={opt.tier}
+                            type="button"
+                            disabled={mutating || active}
+                            onClick={() => void onSwitchMemberPlan(m.member_id, opt.tier)}
+                            className={`px-2.5 py-1 rounded font-label text-label-sm font-semibold transition-colors disabled:opacity-60 ${
+                              active
+                                ? "bg-sage-green text-light-on-primary cursor-default"
+                                : "bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:border-sage-green hover:text-sage-green"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </td>
                 </tr>
               );

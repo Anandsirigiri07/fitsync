@@ -1135,7 +1135,7 @@ export async function getMemberSubscriptionStatus(
         member_id: String(subRows[0].member_id),
         plan_tier: (subRows[0].plan_tier as SubscriptionTier) ?? "basic",
         status: (subRows[0].status as "active" | "cancelled") ?? "active",
-        monthly_amount: Number(subRows[0].monthly_amount ?? 19),
+        monthly_amount: Number(subRows[0].monthly_amount ?? 299),
         ai_credits_used: Number(subRows[0].ai_credits_used ?? 0),
         started_at: new Date(String(subRows[0].started_at)).toISOString(),
         updated_at: new Date(String(subRows[0].updated_at)).toISOString(),
@@ -1297,7 +1297,8 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
   });
 
   const basicCount = members.filter((m) => m.subscription_tier === "basic").length;
-  const premiumCount = members.filter((m) => m.subscription_tier === "premium").length;
+  const plusCount = members.filter((m) => m.subscription_tier === "plus").length;
+  const proCount = members.filter((m) => m.subscription_tier === "pro").length;
   const totalMembers = members.length;
   const mrr = members.reduce((sum, m) => sum + m.monthly_amount, 0);
   const totalCredits = members.reduce((sum, m) => sum + m.ai_credits_used, 0);
@@ -1323,7 +1324,8 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
     ).toLocaleDateString("en-US", { month: "short" });
 
     let mBasic = 0;
-    let mPrem = 0;
+    let mPlus = 0;
+    let mPro = 0;
     let mMrr = 0;
     let mAi = 0;
 
@@ -1334,20 +1336,25 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
         startedAt <= refEnd && (s.status === "active" || updatedAt > refEnd);
 
       if (activeAtMonthEnd) {
-        if (s.plan_tier === "premium") {
-          mPrem += 1;
+        if (s.plan_tier === "pro") {
+          mPro += 1;
+        } else if (s.plan_tier === "plus") {
+          mPlus += 1;
         } else {
           mBasic += 1;
         }
-        mMrr += Number(s.monthly_amount ?? getPlanPrice((s.plan_tier as SubscriptionTier) ?? "basic"));
+        mMrr += Number(
+          s.monthly_amount ?? getPlanPrice((s.plan_tier as SubscriptionTier) ?? "basic")
+        );
         mAi += Math.round((Number(s.ai_credits_used ?? 0) * (6 - offset)) / 6);
       }
     }
 
     // Include members lacking explicit subscription rows in current month
-    if (offset === 0 && mBasic + mPrem < totalMembers) {
+    if (offset === 0 && mBasic + mPlus + mPro < totalMembers) {
       mBasic = basicCount;
-      mPrem = premiumCount;
+      mPlus = plusCount;
+      mPro = proCount;
       mMrr = mrr;
       mAi = totalAiAnalyses;
     }
@@ -1355,7 +1362,8 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
     trends.push({
       month: label,
       basic_count: mBasic,
-      premium_count: mPrem,
+      plus_count: mPlus,
+      pro_count: mPro,
       mrr: mMrr,
       ai_analyses: offset === 0 ? totalAiAnalyses : mAi,
     });
@@ -1366,9 +1374,12 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
     summary: {
       total_members: totalMembers,
       basic_count: basicCount,
-      premium_count: premiumCount,
-      premium_adoption_pct:
-        totalMembers > 0 ? Math.round((premiumCount / totalMembers) * 100) : 0,
+      plus_count: plusCount,
+      pro_count: proCount,
+      ai_adoption_pct:
+        totalMembers > 0
+          ? Math.round(((plusCount + proCount) / totalMembers) * 100)
+          : 0,
       monthly_recurring_revenue: mrr,
       total_ai_analyses_run: totalAiAnalyses,
       total_ai_plans_generated: totalPlans,

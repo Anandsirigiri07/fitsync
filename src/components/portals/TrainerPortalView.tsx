@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StitchTopNav } from "@/components/StitchTopNav";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth, useMembers, useTrainers, useWorkoutPlan } from "@/hooks";
+import { getTierLabel, hasAiPlanGeneratorAccess } from "@/lib/subscriptions";
 import type { WorkoutRoutineDay } from "@/types/fitsync";
 
 function parseNumericRep(reps: string): number | null {
@@ -290,12 +291,14 @@ export function TrainerPortalView() {
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full font-label text-label-sm font-semibold ${
-                          client.subscription_tier === "premium"
+                          client.subscription_tier === "pro"
                             ? "bg-sage-green text-light-on-primary"
-                            : "bg-light-surface-container text-light-on-surface-variant"
+                            : client.subscription_tier === "plus"
+                              ? "bg-terracotta-container text-on-terracotta-container"
+                              : "bg-light-surface-container text-light-on-surface-variant"
                         }`}
                       >
-                        {client.subscription_tier === "premium" ? "AI Premium" : "Basic"}
+                        {getTierLabel(client.subscription_tier)}
                       </span>
                     </div>
                   </button>
@@ -329,22 +332,22 @@ export function TrainerPortalView() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={
+                      disabled={
                       generatingAi ||
                       mutating ||
                       !targetMember ||
-                      targetMember.subscription_tier !== "premium"
+                      !hasAiPlanGeneratorAccess(targetMember.subscription_tier)
                     }
                     onClick={() => void handleGenerateAiPlan()}
                     title={
-                      targetMember && targetMember.subscription_tier !== "premium"
-                        ? "Requires member to hold AI Premium subscription"
+                      targetMember && !hasAiPlanGeneratorAccess(targetMember.subscription_tier)
+                        ? "Requires member to hold Pro Complete AI (₹2,000/mo) subscription"
                         : "Generate injury-safe split with Gemini AI"
                     }
                     className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded bg-light-primary-container text-light-on-primary-container border border-sage-green shadow-sm transition-transform duration-state-change hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      {targetMember && targetMember.subscription_tier !== "premium"
+                      {targetMember && !hasAiPlanGeneratorAccess(targetMember.subscription_tier)
                         ? "lock"
                         : "auto_awesome"}
                     </span>
@@ -405,13 +408,13 @@ export function TrainerPortalView() {
                   />
                 </label>
               </div>
-              {targetMember && targetMember.subscription_tier !== "premium" ? (
+              {targetMember && !hasAiPlanGeneratorAccess(targetMember.subscription_tier) ? (
                 <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-body text-body-md text-light-on-surface-variant flex items-center gap-2">
                   <span className="material-symbols-outlined text-[18px] text-terracotta-amber shrink-0" aria-hidden="true">
                     lock
                   </span>
                   <span>
-                    <strong className="text-light-on-surface">{targetMember.full_name}</strong> is on <strong className="text-light-on-surface">Basic Training</strong>. Gemini AI plan generation requires an <strong className="text-sage-green">AI Premium</strong> subscription (you can still manually edit &amp; publish sets/reps below).
+                    <strong className="text-light-on-surface">{targetMember.full_name}</strong> is on <strong className="text-light-on-surface">{getTierLabel(targetMember.subscription_tier)}</strong>. Gemini AI plan generation requires the <strong className="text-sage-green">Pro Complete AI (₹2,000/mo)</strong> subscription (you can still manually edit &amp; publish sets/reps below).
                   </span>
                 </div>
               ) : null}

@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import { SUBSCRIPTION_PLAN_LIST } from "@/lib/subscriptions";
+import {
+  hasAiPlanGeneratorAccess,
+  hasAiRebalanceAccess,
+  hasAnyAiAccess,
+  SUBSCRIPTION_PLAN_LIST,
+} from "@/lib/subscriptions";
 import {
   fetchSubscriptions,
   updateSubscriptionTier,
@@ -21,6 +26,8 @@ import type {
 export interface UseSubscriptionsResult {
   plans: SubscriptionPlanCatalogItem[];
   currentTier: SubscriptionTier;
+  hasAiRebalance: boolean;
+  hasAiPlanGen: boolean;
   isAiPremium: boolean;
   activeSubscription: MemberSubscriptionRecord | null;
   summary: SubscriptionSummary | null;
@@ -128,7 +135,9 @@ export function useSubscriptions(): UseSubscriptionsResult {
   return {
     plans,
     currentTier,
-    isAiPremium: currentTier === "premium",
+    hasAiRebalance: hasAiRebalanceAccess(currentTier),
+    hasAiPlanGen: hasAiPlanGeneratorAccess(currentTier),
+    isAiPremium: hasAnyAiAccess(currentTier),
     activeSubscription,
     summary,
     members,

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { StitchTopNav } from "@/components/StitchTopNav";
 import { useAuth, useSchedules, useSubscriptions, useWorkoutPlan } from "@/hooks";
+import { formatRupees, SUBSCRIPTION_PLANS } from "@/lib/subscriptions";
 
 const SLEEP_META: Record<
   number,
@@ -77,7 +78,7 @@ function formatSlotTime(iso: string): string {
 
 export function MemberPortalView() {
   const { user } = useAuth();
-  const { currentTier, isAiPremium } = useSubscriptions();
+  const { currentTier, hasAiRebalance } = useSubscriptions();
   const {
     activePlan,
     stats,
@@ -232,7 +233,7 @@ export function MemberPortalView() {
         sleepScore,
         sorenessScore,
         dayName: activeDay?.day,
-        mode: forceLogOnly || !isAiPremium ? "log_only" : "auto_rebalance",
+        mode: forceLogOnly || !hasAiRebalance ? "log_only" : "auto_rebalance",
       });
     } finally {
       setTimeout(() => setRebalancingFade(false), 200);
@@ -272,12 +273,18 @@ export function MemberPortalView() {
               <Link
                 href="/pricing"
                 className={`px-3 py-1 rounded-full font-label text-label-md font-semibold transition-colors ${
-                  isAiPremium
+                  currentTier === "pro"
                     ? "bg-sage-green text-light-on-primary hover:bg-sage-green-hover"
-                    : "bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-sage-green"
+                    : currentTier === "plus"
+                      ? "bg-terracotta-container text-on-terracotta-container border border-terracotta-amber/40 hover:opacity-90"
+                      : "bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-sage-green"
                 }`}
               >
-                {currentTier === "premium" ? "★ AI Premium Active" : "Basic Plan · Upgrade AI"}
+                {currentTier === "pro"
+                  ? `★ Pro AI (${formatRupees(SUBSCRIPTION_PLANS.pro.monthly_price)})`
+                  : currentTier === "plus"
+                    ? `⚡ Plus AI (${formatRupees(SUBSCRIPTION_PLANS.plus.monthly_price)})`
+                    : `Basic (${formatRupees(SUBSCRIPTION_PLANS.basic.monthly_price)}) · Upgrade AI`}
               </Link>
               <span
                 className={`px-3 py-1 rounded-full font-label text-label-md tabular-nums ${
@@ -372,7 +379,7 @@ export function MemberPortalView() {
 
           {/* Alert or Check-in Action Banner */}
           {needsRecovery ? (
-            isAiPremium ? (
+            hasAiRebalance ? (
               <div
                 style={{ backgroundColor: "#FDF4F0", borderColor: "#D97757" }}
                 className="animate-slide-down border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -417,9 +424,9 @@ export function MemberPortalView() {
                   </span>
                   <p className="font-body text-body-md text-light-on-surface">
                     <strong className="font-semibold">
-                      High fatigue detected — AI Recovery Analysis requires AI Premium.
+                      High fatigue detected — AI Recovery Analysis requires Plus (₹1,000/mo) or Pro (₹2,000/mo).
                     </strong>{" "}
-                    Under Basic Training you can log your score manually or upgrade to auto-rebalance today&apos;s session and alert your coach.
+                    Under Basic Training (₹299/mo) you can log your score manually or upgrade to auto-rebalance today&apos;s session and alert your coach.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

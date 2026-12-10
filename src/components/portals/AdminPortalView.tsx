@@ -5,6 +5,7 @@ import { StitchTopNav } from "@/components/StitchTopNav";
 import { UserAvatar } from "@/components/UserAvatar";
 import { OwnerSubscriptionsPanel } from "@/components/portals/OwnerSubscriptionsPanel";
 import { useMembers, useSchedules, useSubscriptions, useTrainers } from "@/hooks";
+import { formatRupees, getTierLabel } from "@/lib/subscriptions";
 import type { ScheduleCategory, SubscriptionTier } from "@/types/fitsync";
 
 function formatTimeParts(iso: string): { time: string; period: string; dateLabel: string } {
@@ -177,7 +178,7 @@ export function AdminPortalView({
         subscription_tier: memberTier,
       });
       await refetchSubscriptions();
-      setToastMsg(`Onboarded ${created.full_name} (${memberTier === "premium" ? "AI Premium" : "Basic"}) and synced to Neon.`);
+      setToastMsg(`Onboarded ${created.full_name} (${getTierLabel(memberTier)}) and synced to Neon.`);
       setMemberName("");
       setMemberEmail("");
       setMemberInjury("None");
@@ -334,7 +335,7 @@ export function AdminPortalView({
                     : "bg-light-primary-container text-sage-green"
                 }`}
               >
-                ${subSummary.monthly_recurring_revenue}/mo
+                {formatRupees(subSummary.monthly_recurring_revenue)}/mo
               </span>
             ) : null}
           </button>
@@ -733,12 +734,14 @@ export function AdminPortalView({
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded font-label text-label-sm font-semibold ${
-                                m.subscription_tier === "premium"
+                                m.subscription_tier === "pro"
                                   ? "bg-sage-green text-light-on-primary"
-                                  : "bg-light-surface-container text-light-on-surface-variant"
+                                  : m.subscription_tier === "plus"
+                                    ? "bg-terracotta-container text-on-terracotta-container"
+                                    : "bg-light-surface-container text-light-on-surface-variant"
                               }`}
                             >
-                              {m.subscription_tier === "premium" ? "AI Premium ($49)" : "Basic ($19)"}
+                              {getTierLabel(m.subscription_tier)}
                             </span>
                           </div>
                           <span className="font-label text-label-md text-light-on-surface-variant truncate">
@@ -923,8 +926,9 @@ export function AdminPortalView({
                     onChange={(e) => setMemberTier(e.target.value as SubscriptionTier)}
                     className="rounded border-light-outline-variant font-body text-body-md focus:border-sage-green focus:ring-sage-green"
                   >
-                    <option value="basic">Basic Training ($19/mo · Normal Training)</option>
-                    <option value="premium">AI Premium ($49/mo · Full Gemini AI Analysis)</option>
+                    <option value="basic">Basic Training (₹299/mo · Normal Training)</option>
+                    <option value="plus">Plus Recovery AI (₹1,000/mo · AI Rebalancer &amp; Alerts)</option>
+                    <option value="pro">Pro Complete AI (₹2,000/mo · Full Gemini AI Suite)</option>
                   </select>
                 </label>
               </div>

@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
     const createdMemberId = String(rows[0].id);
     await sql`
       INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used)
-      VALUES (${createdMemberId}, 'basic', 'active', 19, 0)
+      VALUES (${createdMemberId}, 'basic', 'active', 299, 0)
     `;
 
     return created({ member: rows[0] });

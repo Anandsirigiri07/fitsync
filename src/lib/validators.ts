@@ -8,7 +8,7 @@ export const createMemberSchema = z.object({
   fitness_goal: z.string().trim().optional().default("General Fitness"),
   injuries: z.string().trim().optional().default("None"),
   trainer_id: uuidSchema.optional(),
-  subscription_tier: z.enum(["basic", "premium"]).optional().default("basic"),
+  subscription_tier: z.enum(["basic", "plus", "pro"]).optional().default("basic"),
 });
 
 export const updateMemberSchema = z.object({
@@ -114,7 +114,7 @@ export const rebalanceWorkoutSchema = z.object({
 
 export const updateSubscriptionSchema = z.object({
   memberId: uuidSchema.optional(),
-  planTier: z.enum(["basic", "premium"]),
+  planTier: z.enum(["basic", "plus", "pro"]),
 });
 
 export const workoutExerciseSchema = z.object({

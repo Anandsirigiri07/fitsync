@@ -5,6 +5,12 @@ import Link from "next/link";
 import { StitchTopNav } from "@/components/StitchTopNav";
 import { useAuth, useSubscriptions } from "@/hooks";
 import { getPortalPathForRole } from "@/lib/auth-constants";
+import {
+  formatRupees,
+  getTierLabel,
+  hasAnyAiAccess,
+  SUBSCRIPTION_PLANS,
+} from "@/lib/subscriptions";
 import type { SubscriptionTier, UserRole } from "@/types/fitsync";
 
 interface PricingPortalViewProps {
@@ -14,37 +20,50 @@ interface PricingPortalViewProps {
 const COMPARISON_ROWS: Array<{
   feature: string;
   basic: string;
-  premium: string;
+  plus: string;
+  pro: string;
 }> = [
   {
     feature: "Structured Workout Checklist & Rest Timers",
     basic: "Included",
-    premium: "Included",
+    plus: "Included",
+    pro: "Included",
   },
   {
     feature: "Class Bookings & Automatic Waitlist Queue",
     basic: "Included",
-    premium: "Included",
+    plus: "Included",
+    pro: "Included",
   },
   {
     feature: "Manual Sleep & Soreness Daily Logging",
     basic: "Included (Log Only)",
-    premium: "Included + Auto AI Trigger",
-  },
-  {
-    feature: "Gemini 3.5 Flash-Lite Injury-Safe Plan Builder",
-    basic: "Locked (Upgrade Required)",
-    premium: "Unlimited AI Splits & Form Cues",
+    plus: "Included + Auto AI Trigger",
+    pro: "Included + Auto AI Trigger",
   },
   {
     feature: "AI Fatigue & Soreness Auto-Rebalancer",
     basic: "Locked",
-    premium: "Auto-Swaps to Recovery + Trainer Alert",
+    plus: "Auto Recovery Swaps",
+    pro: "Priority Recovery Swaps",
+  },
+  {
+    feature: "Live Trainer Escalation & Recovery Alerts",
+    basic: "Locked",
+    plus: "Included",
+    pro: "Included",
+  },
+  {
+    feature: "Gemini 3.5 Flash-Lite Injury-Safe Plan Builder",
+    basic: "Locked",
+    plus: "Locked (Pro Only)",
+    pro: "Unlimited AI Splits & Cues",
   },
   {
     feature: "Deep AI Readiness & Adherence Analytics",
     basic: "Basic Consistency Bars",
-    premium: "Full Recovery Trends & Coach Alerts",
+    plus: "Recovery Swap Insights",
+    pro: "Full AI Analytics & Trends",
   },
 ];
 
@@ -75,7 +94,7 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
         <StitchTopNav
           activePortal={effectiveRole}
           tooltipTitle="Subscription Plans"
-          tooltipDescription="Manage Basic Normal Training vs. AI Premium Analysis access."
+          tooltipDescription="Manage Basic (₹299), Plus Recovery AI (₹1,000), and Pro Complete AI (₹2,000) plans."
         />
       ) : (
         <header className="h-16 bg-light-surface border-b border-light-outline-variant px-6 flex items-center justify-between">
@@ -109,10 +128,10 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
               <span>FITSYNC SUBSCRIPTION PLANS</span>
             </div>
             <h1 className="font-headline text-headline-lg text-light-on-surface">
-              Choose Normal Training or Unlock Full AI Analysis
+              Choose Basic (₹299), Plus AI (₹1,000), or Pro Complete AI (₹2,000)
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant mt-1">
-              Basic members get full studio workouts, class bookings, and manual check-ins. AI Premium unlocks Gemini 3.5 Flash-Lite workout generation, fatigue auto-rebalancing, and deep recovery insights.
+              Basic (₹299/mo) covers normal training, bookings &amp; manual readiness logs. Plus (₹1,000/mo) unlocks AI Fatigue Auto-Rebalancing &amp; trainer alerts. Pro (₹2,000/mo) unlocks all Gemini AI workout generation and recovery analytics.
             </p>
           </div>
 
@@ -135,44 +154,46 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
             <div className="flex items-center gap-3">
               <span
                 className={`inline-flex items-center justify-center w-10 h-10 rounded-full shrink-0 ${
-                  currentTier === "premium"
+                  hasAnyAiAccess(currentTier)
                     ? "bg-sage-green text-light-on-primary"
                     : "bg-light-surface-container text-light-on-surface-variant"
                 }`}
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  {currentTier === "premium" ? "auto_awesome" : "fitness_center"}
+                  {hasAnyAiAccess(currentTier) ? "auto_awesome" : "fitness_center"}
                 </span>
               </span>
               <div>
                 <p className="font-title text-title-md text-light-on-surface">
                   Current Plan:{" "}
                   <span className="text-sage-green">
-                    {currentTier === "premium" ? "AI Premium ($49/mo)" : "Basic Training ($19/mo)"}
+                    {SUBSCRIPTION_PLANS[currentTier].name} ({formatRupees(SUBSCRIPTION_PLANS[currentTier].monthly_price)}/mo)
                   </span>
                 </p>
                 <p className="font-body text-body-md text-light-on-surface-variant">
-                  {currentTier === "premium"
-                    ? `All Gemini AI injury analysis & recovery rebalancing features unlocked · ${activeSubscription?.ai_credits_used ?? 0} AI analyses used.`
-                    : "Normal training active. Upgrade below to unlock Gemini AI recovery rebalancing & injury-safe plan analysis."}
+                  {currentTier === "pro"
+                    ? `All Gemini AI injury analysis, split generation & recovery rebalancing unlocked · ${activeSubscription?.ai_credits_used ?? 0} AI analyses used.`
+                    : currentTier === "plus"
+                      ? `AI Fatigue Auto-Rebalancer & trainer escalation alerts unlocked · Upgrade to Pro (₹2,000/mo) for AI Plan Generator.`
+                      : "Basic starter training active (₹299/mo). Upgrade to Plus (₹1,000/mo) or Pro (₹2,000/mo) for Gemini AI analysis."}
                 </p>
               </div>
             </div>
             <span
               className={`px-3 py-1 rounded-full font-label text-label-md font-semibold self-start sm:self-center ${
-                currentTier === "premium"
+                hasAnyAiAccess(currentTier)
                   ? "bg-light-primary-container text-light-on-primary-container border border-sage-green/40"
                   : "bg-light-surface-container text-light-on-surface-variant"
               }`}
             >
-              {currentTier === "premium" ? "AI Analysis Active" : "Standard Access"}
+              {getTierLabel(currentTier)}
             </span>
           </section>
         ) : effectiveRole === "admin" && summary ? (
           <section className="bg-light-primary-container border border-sage-green/40 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="font-title text-title-md text-light-on-primary-container">
-                Studio Subscription Revenue: ${summary.monthly_recurring_revenue}/mo ({summary.premium_count} AI Premium · {summary.basic_count} Basic)
+                Studio Subscription Revenue: {formatRupees(summary.monthly_recurring_revenue)}/mo ({summary.pro_count} Pro ₹2,000 · {summary.plus_count} Plus ₹1,000 · {summary.basic_count} Basic ₹299)
               </p>
               <p className="font-body text-body-md text-light-on-primary-container">
                 Signed in as Center Manager ({user?.email}). View live revenue &amp; AI analysis graphs in the Owner Portal.
@@ -214,28 +235,33 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
         {/* Pricing Cards */}
         <section
           aria-label="Subscription plan options"
-          className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch"
+          className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch"
         >
           {plans.map((plan) => {
             const isCurrent = effectiveRole === "member" && currentTier === plan.tier;
-            const isPremiumCard = plan.tier === "premium";
+            const isProCard = plan.tier === "pro";
+            const isPlusCard = plan.tier === "plus";
 
             return (
               <article
                 key={plan.tier}
                 className={`rounded-xl p-6 flex flex-col justify-between gap-6 border shadow-sm transition-shadow hover:shadow-md ${
-                  isPremiumCard
+                  isProCard
                     ? "bg-light-surface border-2 border-sage-green relative"
-                    : "bg-light-surface border-light-outline-variant"
+                    : isPlusCard
+                      ? "bg-light-surface border border-terracotta-amber/60 relative"
+                      : "bg-light-surface border-light-outline-variant"
                 }`}
               >
                 <div className="flex flex-col gap-4">
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`px-3 py-1 rounded-full font-label text-label-sm uppercase tracking-wider font-semibold ${
-                        isPremiumCard
+                        isProCard
                           ? "bg-sage-green text-light-on-primary"
-                          : "bg-light-surface-container text-light-on-surface-variant"
+                          : isPlusCard
+                            ? "bg-terracotta-container text-on-terracotta-container"
+                            : "bg-light-surface-container text-light-on-surface-variant"
                       }`}
                     >
                       {plan.badge}
@@ -258,7 +284,7 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
 
                   <div className="flex items-baseline gap-1 pb-4 border-b border-light-outline-variant">
                     <span className="font-headline text-display-lg text-light-on-surface tabular-nums">
-                      ${plan.monthly_price}
+                      {formatRupees(plan.monthly_price)}
                     </span>
                     <span className="font-label text-label-md text-light-on-surface-variant">
                       / month
@@ -306,18 +332,22 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
                       className={`w-full py-2.5 px-4 rounded-md font-label text-label-lg font-semibold transition-colors disabled:opacity-60 ${
                         isCurrent
                           ? "bg-light-surface-container text-light-on-surface-variant cursor-default"
-                          : isPremiumCard
+                          : isProCard
                             ? "bg-sage-green text-light-on-primary hover:bg-sage-green-hover"
-                            : "bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low"
+                            : isPlusCard
+                              ? "bg-light-primary-container text-light-on-primary-container border border-sage-green/40 hover:bg-sage-green hover:text-light-on-primary"
+                              : "bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low"
                       }`}
                     >
                       {isCurrent
                         ? "Active Plan"
                         : mutating
                           ? "Updating Subscription..."
-                          : isPremiumCard
-                            ? "Upgrade to AI Premium"
-                            : "Switch to Basic Training"}
+                          : isProCard
+                            ? "Activate Pro AI (₹2,000)"
+                            : isPlusCard
+                              ? "Activate Plus AI (₹1,000)"
+                              : "Switch to Basic (₹299)"}
                     </button>
                   ) : effectiveRole === "admin" ? (
                     <Link
@@ -337,7 +367,7 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
                     <Link
                       href="/login"
                       className={`block text-center w-full py-2.5 px-4 rounded-md font-label text-label-lg font-semibold transition-colors ${
-                        isPremiumCard
+                        isProCard
                           ? "bg-sage-green text-light-on-primary hover:bg-sage-green-hover"
                           : "bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low"
                       }`}
@@ -354,14 +384,15 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
         {/* Feature Comparison Matrix */}
         <section className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-sm overflow-x-auto">
           <h2 className="font-headline text-headline-md text-light-on-surface mb-3">
-            Feature Access Breakdown: Basic vs. AI Premium
+            Feature Access Breakdown: Basic (₹299) vs. Plus (₹1,000) vs. Pro (₹2,000)
           </h2>
           <table className="w-full text-left border-collapse text-body-md">
             <thead>
               <tr className="border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
                 <th className="py-2.5 pr-4 font-semibold">Capability</th>
-                <th className="py-2.5 px-4 font-semibold">Basic Training ($19/mo)</th>
-                <th className="py-2.5 pl-4 font-semibold text-sage-green">AI Premium ($49/mo)</th>
+                <th className="py-2.5 px-4 font-semibold">Basic (₹299/mo)</th>
+                <th className="py-2.5 px-4 font-semibold text-terracotta-amber">Plus AI (₹1,000/mo)</th>
+                <th className="py-2.5 pl-4 font-semibold text-sage-green">Pro Complete AI (₹2,000/mo)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant">
@@ -373,8 +404,11 @@ export function PricingPortalView({ initialRole }: PricingPortalViewProps) {
                   <td className="py-2.5 px-4 text-light-on-surface-variant">
                     {row.basic}
                   </td>
+                  <td className="py-2.5 px-4 font-medium text-on-terracotta-container">
+                    {row.plus}
+                  </td>
                   <td className="py-2.5 pl-4 font-medium text-sage-green">
-                    {row.premium}
+                    {row.pro}
                   </td>
                 </tr>
               ))}

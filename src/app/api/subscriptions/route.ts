@@ -7,6 +7,7 @@ import {
   switchMemberSubscription,
 } from "@/lib/queries";
 import { requireAuth } from "@/lib/rbac";
+import { formatRupees, SUBSCRIPTION_PLANS } from "@/lib/subscriptions";
 import { updateSubscriptionSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
@@ -61,13 +62,18 @@ export async function POST(request: NextRequest) {
       planTier: input.planTier,
     });
 
+    const planMeta = SUBSCRIPTION_PLANS[input.planTier];
+    const message =
+      input.planTier === "pro"
+        ? `Pro Complete AI (${formatRupees(planMeta.monthly_price)}/mo) activated — all Gemini AI analysis facilities unlocked!`
+        : input.planTier === "plus"
+          ? `Plus Recovery AI (${formatRupees(planMeta.monthly_price)}/mo) activated — AI Fatigue Rebalancing unlocked!`
+          : `Switched to Basic Training (${formatRupees(planMeta.monthly_price)}/mo).`;
+
     return ok({
       subscription,
       current_tier: input.planTier,
-      message:
-        input.planTier === "premium"
-          ? "AI Premium subscription activated — all Gemini AI analysis features unlocked!"
-          : "Switched to Basic Training plan.",
+      message,
     });
   } catch (error) {
     return handleApiError(error);

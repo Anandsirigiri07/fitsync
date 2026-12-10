@@ -135,7 +135,7 @@ async function seed() {
       injuries: "Lower back pain",
       password_hash: memberDemoHash,
       created_by_admin: false,
-      subscription_tier: "premium",
+      subscription_tier: "pro",
     },
     {
       id: SEED_IDS.MEMBER_SNEHA,
@@ -161,7 +161,7 @@ async function seed() {
       injuries: "None",
       password_hash: memberDemoHash,
       created_by_admin: false,
-      subscription_tier: "premium",
+      subscription_tier: "plus",
     },
   ];
 
@@ -502,11 +502,11 @@ async function seed() {
     `;
   }
 
-  console.log("6/6 Seeding member subscription plans (Basic vs AI Premium)...");
+  console.log("6/6 Seeding member subscription plans in INR (Basic ₹299, Plus ₹1,000, Pro ₹2,000)...");
   const subsSeed = [
-    { memberId: rahulId, tier: "premium", amount: 49, aiCredits: 5, monthsAgo: 3 },
-    { memberId: snehaId, tier: "basic", amount: 19, aiCredits: 0, monthsAgo: 2 },
-    { memberId: arjunId, tier: "premium", amount: 49, aiCredits: 3, monthsAgo: 1 },
+    { memberId: rahulId, tier: "pro", amount: 2000, aiCredits: 5, monthsAgo: 3 },
+    { memberId: snehaId, tier: "basic", amount: 299, aiCredits: 0, monthsAgo: 2 },
+    { memberId: arjunId, tier: "plus", amount: 1000, aiCredits: 3, monthsAgo: 1 },
   ] as const;
 
   for (const sub of subsSeed) {
@@ -514,6 +514,12 @@ async function seed() {
       UPDATE subscriptions
       SET status = 'cancelled', updated_at = NOW()
       WHERE member_id = ${sub.memberId} AND status = 'active' AND plan_tier <> ${sub.tier}
+    `;
+
+    await sql`
+      UPDATE subscriptions
+      SET monthly_amount = ${sub.amount}
+      WHERE member_id = ${sub.memberId} AND status = 'active' AND plan_tier = ${sub.tier}
     `;
 
     await sql`
@@ -532,14 +538,14 @@ async function seed() {
     `;
   }
 
-  // Ensure Sneha's historical pre-subscription log isn't marked AI-notified if basic, or add historical Basic->Premium upgrade trail for trend graph
+  // Ensure historical Basic (₹299) -> Pro (₹2,000) upgrade trail for trend graph
   await sql`
     INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used, started_at, updated_at)
     SELECT
       ${rahulId},
       'basic',
       'cancelled',
-      19,
+      299,
       0,
       NOW() - INTERVAL '4 months',
       NOW() - INTERVAL '3 months'

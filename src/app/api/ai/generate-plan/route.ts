@@ -7,7 +7,7 @@ import {
   saveGeneratedWorkoutPlan,
 } from "@/lib/queries";
 import { requireRole } from "@/lib/rbac";
-import { isAiPremiumTier } from "@/lib/subscriptions";
+import { getTierLabel, hasAiPlanGeneratorAccess } from "@/lib/subscriptions";
 import { generatePlanSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
@@ -28,10 +28,10 @@ export async function POST(request: NextRequest) {
       return notFound("Trainer profile not found.");
     }
 
-    if (!isAiPremiumTier(member.subscription_tier)) {
+    if (!hasAiPlanGeneratorAccess(member.subscription_tier)) {
       throw new HttpError(
         403,
-        `${member.full_name} is currently on the Basic Training plan. AI Workout & Injury Analysis requires an AI Premium subscription.`,
+        `${member.full_name} is currently on ${getTierLabel(member.subscription_tier)}. Full AI Workout & Injury Split Generation requires the Pro Complete AI plan (₹2,000/mo).`,
         "SUBSCRIPTION_REQUIRED"
       );
     }

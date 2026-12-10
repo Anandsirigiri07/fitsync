@@ -8,7 +8,7 @@ export type WorkoutPlanStatus = "draft" | "published";
 
 export type FitnessLevel = "Beginner" | "Intermediate" | "Advanced";
 
-export type SubscriptionTier = "basic" | "premium";
+export type SubscriptionTier = "basic" | "plus" | "pro";
 
 export type SubscriptionStatus = "active" | "past_due" | "cancelled";
 
@@ -17,9 +17,11 @@ export interface SubscriptionPlanCatalogItem {
   name: string;
   tagline: string;
   monthly_price: number;
-  currency: "USD";
+  currency: "INR";
   badge: string;
   ai_enabled: boolean;
+  ai_rebalance_enabled: boolean;
+  ai_plan_gen_enabled: boolean;
   features: string[];
   limitations: string[];
 }
@@ -250,8 +252,9 @@ export interface RebalanceWorkoutInput {
 export interface SubscriptionSummary {
   total_members: number;
   basic_count: number;
-  premium_count: number;
-  premium_adoption_pct: number;
+  plus_count: number;
+  pro_count: number;
+  ai_adoption_pct: number;
   monthly_recurring_revenue: number;
   total_ai_analyses_run: number;
   total_ai_plans_generated: number;
@@ -278,7 +281,8 @@ export interface SubscriptionMemberRow {
 export interface SubscriptionTrendPoint {
   month: string;
   basic_count: number;
-  premium_count: number;
+  plus_count: number;
+  pro_count: number;
   mrr: number;
   ai_analyses: number;
 }
