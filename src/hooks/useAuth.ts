@@ -38,6 +38,11 @@ export interface UseAuthResult {
     intent?: "member" | "trainer",
     callbackUrl?: string
   ) => Promise<void>;
+  signInWithNeonAuth: (params: {
+    neonToken: string;
+    loginRole?: "member" | "trainer";
+    callbackUrl?: string;
+  }) => Promise<AuthActionResult>;
   signInWithCredentials: (
     params: SignInCredentialsParams
   ) => Promise<AuthActionResult>;
@@ -79,6 +84,37 @@ export function useAuth(): UseAuthResult {
       await nextAuthSignIn("google", { callbackUrl });
     },
     []
+  );
+
+  const signInWithNeonAuth = useCallback(
+    async (params: {
+      neonToken: string;
+      loginRole?: "member" | "trainer";
+      callbackUrl?: string;
+    }): Promise<AuthActionResult> => {
+      const res = await nextAuthSignIn("neon-auth", {
+        neonToken: params.neonToken,
+        loginRole: params.loginRole ?? "member",
+        redirect: false,
+      });
+
+      if (!res || res.error) {
+        const code = res?.code ?? "invalid_credentials";
+        return {
+          ok: false,
+          code,
+          error:
+            ERROR_MESSAGES[code] ??
+            "Google Sign-In verification failed. Please try again.",
+        };
+      }
+
+      await update();
+      router.push(params.callbackUrl ?? "/");
+      router.refresh();
+      return { ok: true };
+    },
+    [router, update]
   );
 
   const signInWithCredentials = useCallback(
@@ -147,6 +183,7 @@ export function useAuth(): UseAuthResult {
     isLoading: status === "loading",
     isAuthenticated: status === "authenticated" && Boolean(user),
     signInWithGoogle,
+    signInWithNeonAuth,
     signInWithCredentials,
     registerMember,
     signOut,

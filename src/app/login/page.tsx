@@ -15,16 +15,18 @@ export default async function LoginPage({
     redirect(getPortalPathForRole(profile.role));
   }
 
-  const googleOAuthEnabled = Boolean(
+  const directGoogleOAuthEnabled = Boolean(
     process.env.GOOGLE_CLIENT_ID?.trim() &&
       process.env.GOOGLE_CLIENT_SECRET?.trim()
   );
+  const neonAuthUrl = process.env.NEON_AUTH_BASE_URL?.trim() || null;
 
   const params = await searchParams;
   return (
     <LoginPortal
       initialError={params.error}
-      googleOAuthEnabled={googleOAuthEnabled}
+      googleOAuthEnabled={directGoogleOAuthEnabled}
+      neonAuthUrl={neonAuthUrl}
     />
   );
 }

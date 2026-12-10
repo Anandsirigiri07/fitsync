@@ -1,13 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  clearNeonGoogleSession,
+  consumeNeonGoogleJwt,
+  NEON_OAUTH_INTENT_KEY,
+  startNeonGoogleSignIn,
+} from "@/lib/neon-auth-client";
 
 type LoginTab = "member" | "trainer";
 
 interface LoginPortalProps {
   initialError?: string;
   googleOAuthEnabled: boolean;
+  neonAuthUrl?: string | null;
 }
 
 const DEMO_ACCOUNTS: Array<{
@@ -56,8 +63,14 @@ function resolveInitialError(errorParam?: string): string | null {
 export function LoginPortal({
   initialError,
   googleOAuthEnabled,
+  neonAuthUrl,
 }: LoginPortalProps) {
-  const { signInWithGoogle, signInWithCredentials, registerMember } = useAuth();
+  const {
+    signInWithGoogle,
+    signInWithNeonAuth,
+    signInWithCredentials,
+    registerMember,
+  } = useAuth();
 
   const [activeTab, setActiveTab] = useState<LoginTab>("member");
   const [isRegisterMode, setIsRegisterMode] = useState(false);
@@ -69,9 +82,83 @@ export function LoginPortal({
   const [injuries, setInjuries] = useState("None");
 
   const [submitting, setSubmitting] = useState(false);
+  const [oauthSyncing, setOauthSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(() =>
     resolveInitialError(initialError)
   );
+  const neonCallbackStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (!neonAuthUrl || typeof window === "undefined") return;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasCallback =
+      urlParams.has("neon_oauth") ||
+      urlParams.has("neon_auth_session_verifier");
+
+    if (!hasCallback || neonCallbackStartedRef.current) return;
+    neonCallbackStartedRef.current = true;
+
+    let intent: LoginTab = "member";
+    try {
+      const saved = sessionStorage.getItem(NEON_OAUTH_INTENT_KEY);
+      if (saved === "trainer") {
+        intent = "trainer";
+      }
+      sessionStorage.removeItem(NEON_OAUTH_INTENT_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+
+    setActiveTab(intent);
+    setOauthSyncing(true);
+    setErrorMsg(null);
+
+    const finalizeNeonOAuth = async () => {
+      try {
+        const jwt = await consumeNeonGoogleJwt(neonAuthUrl);
+
+        // Clean callback query params from address bar after exchange
+        urlParams.delete("neon_oauth");
+        urlParams.delete("neon_auth_session_verifier");
+        const remaining = urlParams.toString();
+        const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ""}${window.location.hash}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+
+        if (!jwt) {
+          setErrorMsg(
+            "Google Sign-In did not return a verified session. Please try again."
+          );
+          return;
+        }
+
+        const res = await signInWithNeonAuth({
+          neonToken: jwt,
+          loginRole: intent,
+          callbackUrl: "/",
+        });
+
+        if (!res.ok) {
+          if (res.code === "trainer_access_denied") {
+            await clearNeonGoogleSession(neonAuthUrl);
+          }
+          setErrorMsg(
+            res.error ?? "Google Sign-In could not be verified. Please try again."
+          );
+        }
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Google Sign-In failed. Please try again."
+        );
+      } finally {
+        setOauthSyncing(false);
+      }
+    };
+
+    void finalizeNeonOAuth();
+  }, [neonAuthUrl, signInWithNeonAuth]);
 
   const handleTabChange = (tab: LoginTab) => {
     setActiveTab(tab);
@@ -83,18 +170,24 @@ export function LoginPortal({
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
-    if (!googleOAuthEnabled) {
+    if (!googleOAuthEnabled && !neonAuthUrl) {
       setErrorMsg(
-        "Google OAuth is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel / .env, or sign in with Email & Password below."
+        "Google OAuth is not configured yet. Add GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET or NEON_AUTH_BASE_URL in Vercel / .env."
       );
       return;
     }
 
     setSubmitting(true);
     try {
-      await signInWithGoogle(activeTab, "/");
-    } catch {
-      setErrorMsg("Unable to start Google Sign-In.");
+      if (googleOAuthEnabled) {
+        await signInWithGoogle(activeTab, "/");
+      } else if (neonAuthUrl) {
+        await startNeonGoogleSignIn(neonAuthUrl, activeTab);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Unable to start Google Sign-In."
+      );
       setSubmitting(false);
     }
   };
@@ -210,7 +303,7 @@ export function LoginPortal({
         {/* Google OAuth 1-Click Sign-In */}
         <button
           type="button"
-          disabled={submitting}
+          disabled={submitting || oauthSyncing}
           onClick={() => void handleGoogleLogin()}
           className="w-full py-2.5 px-4 rounded-md border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-lg font-semibold flex items-center justify-center gap-2.5 hover:bg-light-surface-container-low transition-colors duration-state-change disabled:opacity-60"
         >
@@ -232,7 +325,11 @@ export function LoginPortal({
               d="M12 4.75c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0A12 12 0 0 0 1.27 6.61l4 3.1C6.22 6.86 8.87 4.75 12 4.75Z"
             />
           </svg>
-          <span>Continue with Google</span>
+          <span>
+            {oauthSyncing
+              ? "Completing Google Sign-In..."
+              : "Continue with Google"}
+          </span>
         </button>
 
         <div className="flex items-center gap-3 my-4 text-light-outline font-label text-label-sm">

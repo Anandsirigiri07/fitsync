@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
+    "@neon/auth": "^0.8.2",
     "@neondatabase/serverless": "^1.2.2",
     "bcryptjs": "^3.0.3",
     "dotenv": "^16.4.7",
+    "jose": "^6.3.1",
     "next": "^16.5.1",
     "next-auth": "^5.0.0-beta.32",
     "react": "^19.0.0",

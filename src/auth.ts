@@ -1,4 +1,6 @@
+import { neon } from "@neondatabase/serverless";
 import bcrypt from "bcryptjs";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
@@ -92,6 +94,156 @@ async function createMemberProfile(params: {
   return rows[0];
 }
 
+let cachedJwksUrl = "";
+let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+function getNeonJwksUrl(): string | null {
+  const explicit = process.env.NEON_AUTH_JWKS_URL?.trim();
+  if (explicit) return explicit;
+  const base = process.env.NEON_AUTH_BASE_URL?.trim().replace(/\/$/, "");
+  return base ? `${base}/.well-known/jwks.json` : null;
+}
+
+function getNeonAuthDatabaseUrl(): string | null {
+  const explicit = process.env.NEON_AUTH_DATABASE_URL?.trim();
+  if (explicit) return explicit;
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  if (!dbUrl) return null;
+  try {
+    const parsed = new URL(dbUrl);
+    parsed.pathname = "/neondb";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveNeonAuthIdentity(
+  neonToken: string
+): Promise<{ email: string; fullName: string }> {
+  const jwksUrl = getNeonJwksUrl();
+  if (!jwksUrl || !neonToken) {
+    throw new InvalidCredentialsError();
+  }
+
+  if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
+    cachedJwksUrl = jwksUrl;
+    cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    const verified = await jwtVerify(neonToken, cachedJwks);
+    payload = verified.payload as Record<string, unknown>;
+  } catch {
+    throw new InvalidCredentialsError();
+  }
+
+  let verifiedEmail = String(payload.email ?? "").trim().toLowerCase();
+  let verifiedName = String(payload.name ?? "").trim();
+
+  if (!verifiedEmail && payload.sub) {
+    const authDbUrl = getNeonAuthDatabaseUrl();
+    if (authDbUrl) {
+      try {
+        const authSql = neon(authDbUrl);
+        const rows = (await authSql`
+          SELECT email, name
+          FROM neon_auth."user"
+          WHERE id = ${String(payload.sub)}
+          LIMIT 1
+        `) as Array<{ email?: string; name?: string }>;
+        if (rows[0]?.email) {
+          verifiedEmail = String(rows[0].email).trim().toLowerCase();
+          verifiedName = verifiedName || String(rows[0].name ?? "").trim();
+        }
+      } catch {
+        // Ignore fallback lookup errors; handled by !verifiedEmail guard below
+      }
+    }
+  }
+
+  if (!verifiedEmail) {
+    throw new InvalidCredentialsError();
+  }
+
+  return {
+    email: verifiedEmail,
+    fullName: verifiedName,
+  };
+}
+
+type OAuthProfileOutcome =
+  | { ok: true; id: string; email: string; name: string; role: UserRole }
+  | { ok: false; code: "trainer_access_denied" };
+
+async function resolveAuthorizedOAuthProfile(params: {
+  email: string;
+  fullName?: string | null;
+  intent: "member" | "trainer";
+}): Promise<OAuthProfileOutcome> {
+  const email = normalizeEmail(params.email);
+
+  // Rule 1: Owner automatically receives/retains 'admin' regardless of selected tab
+  if (isOwnerEmail(email)) {
+    const owner = await upsertOwnerProfile(params.fullName);
+    return {
+      ok: true,
+      id: owner.id,
+      email: owner.email,
+      name: owner.full_name,
+      role: "admin",
+    };
+  }
+
+  const existing = await findProfileByEmail(email);
+
+  // Rule 2: Trainer tab requires pre-existing manager-created trainer profile
+  if (params.intent === "trainer") {
+    if (!existing || existing.role !== "trainer") {
+      return { ok: false, code: "trainer_access_denied" };
+    }
+    return {
+      ok: true,
+      id: existing.id,
+      email: existing.email,
+      name: existing.full_name,
+      role: "trainer",
+    };
+  }
+
+  // Rule 3: Default Member / existing user login
+  if (existing) {
+    const safeRole: UserRole =
+      existing.role === "trainer" ? "trainer" : "member";
+
+    if (existing.role === "admin") {
+      const sql = getSql();
+      await sql`UPDATE profiles SET role = 'member' WHERE id = ${existing.id}`;
+    }
+
+    return {
+      ok: true,
+      id: existing.id,
+      email: existing.email,
+      name: existing.full_name,
+      role: safeRole,
+    };
+  }
+
+  const created = await createMemberProfile({
+    email,
+    fullName: params.fullName?.trim() || email.split("@")[0],
+  });
+  return {
+    ok: true,
+    id: created.id,
+    email: created.email,
+    name: created.full_name,
+    role: "member",
+  };
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
@@ -100,6 +252,40 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
     }),
     Credentials({
+      id: "neon-auth",
+      name: "Google (Neon Auth)",
+      credentials: {
+        neonToken: { label: "Neon Token", type: "text" },
+        loginRole: { label: "Login Role", type: "text" },
+      },
+      async authorize(credentials) {
+        const neonToken = String(credentials?.neonToken ?? "").trim();
+        const intent =
+          String(credentials?.loginRole ?? "member").toLowerCase() === "trainer"
+            ? "trainer"
+            : "member";
+
+        const verified = await resolveNeonAuthIdentity(neonToken);
+        const outcome = await resolveAuthorizedOAuthProfile({
+          email: verified.email,
+          fullName: verified.fullName,
+          intent,
+        });
+
+        if (!outcome.ok) {
+          throw new TrainerAccessDeniedError();
+        }
+
+        return {
+          id: outcome.id,
+          email: outcome.email,
+          name: outcome.name,
+          role: outcome.role,
+        };
+      },
+    }),
+    Credentials({
+      id: "credentials",
       name: "Email and Password",
       credentials: {
         email: { label: "Email", type: "email" },
@@ -198,66 +384,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       const email = normalizeEmail(rawEmail);
 
-      let intent: string | undefined;
+      let intent: "member" | "trainer" = "member";
       try {
         const cookieStore = await cookies();
-        intent = cookieStore.get(LOGIN_INTENT_COOKIE)?.value;
-        if (intent) {
+        const cookieVal = cookieStore.get(LOGIN_INTENT_COOKIE)?.value;
+        if (cookieVal === "trainer") {
+          intent = "trainer";
+        }
+        if (cookieVal) {
           cookieStore.delete(LOGIN_INTENT_COOKIE);
         }
       } catch {
         // Ignore cookie access errors outside request contexts
       }
 
-      // Rule 1: Owner automatically receives/retains 'admin' regardless of selected tab
-      if (isOwnerEmail(email)) {
-        const owner = await upsertOwnerProfile(user.name);
-        user.id = owner.id;
-        user.email = owner.email;
-        user.name = owner.full_name;
-        user.role = "admin";
-        return true;
-      }
-
-      const existing = await findProfileByEmail(email);
-
-      // Rule 2: Trainer tab Google OAuth requires pre-existing trainer whitelist entry
-      if (intent === "trainer") {
-        if (!existing || existing.role !== "trainer") {
-          return "/login?error=TrainerAccessDenied";
-        }
-        user.id = existing.id;
-        user.email = existing.email;
-        user.name = existing.full_name;
-        user.role = "trainer";
-        return true;
-      }
-
-      // Rule 3: Member login or default Google OAuth
-      if (existing) {
-        const safeRole: UserRole =
-          existing.role === "trainer" ? "trainer" : "member";
-
-        if (existing.role === "admin") {
-          const sql = getSql();
-          await sql`UPDATE profiles SET role = 'member' WHERE id = ${existing.id}`;
-        }
-
-        user.id = existing.id;
-        user.email = existing.email;
-        user.name = existing.full_name;
-        user.role = safeRole;
-        return true;
-      }
-
-      const created = await createMemberProfile({
+      const outcome = await resolveAuthorizedOAuthProfile({
         email,
-        fullName: user.name?.trim() || email.split("@")[0],
+        fullName: user.name,
+        intent,
       });
-      user.id = created.id;
-      user.email = created.email;
-      user.name = created.full_name;
-      user.role = "member";
+
+      if (!outcome.ok) {
+        return "/login?error=TrainerAccessDenied";
+      }
+
+      user.id = outcome.id;
+      user.email = outcome.email;
+      user.name = outcome.name;
+      user.role = outcome.role;
       return true;
     },
     async jwt({ token, user }) {
