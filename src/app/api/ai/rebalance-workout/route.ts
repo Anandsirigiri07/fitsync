@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const [member, memberWithTrainer, activePlan] = await Promise.all([
       getProfileById(input.memberId),
       getMemberWithTrainerById(input.memberId),
-      getActiveWorkoutPlanForMember(input.memberId),
+      getActiveWorkoutPlanForMember(input.memberId, true),
     ]);
 
     if (!member || member.role !== "member") {

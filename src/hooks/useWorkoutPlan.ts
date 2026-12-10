@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   createWorkoutPlan as createWorkoutPlanService,
@@ -36,9 +36,13 @@ export interface UseWorkoutPlanResult {
   latestConditionNote: string | null;
   loading: boolean;
   mutating: boolean;
+  syncing: boolean;
+  lastSyncedAt: string | null;
+  syncNotice: string | null;
   error: string | null;
   alertBanner: string | null;
-  refetch: () => Promise<void>;
+  refetch: (options?: { silent?: boolean }) => Promise<void>;
+  syncNow: () => Promise<void>;
   createPlan: (
     input: Omit<CreateManualWorkoutPlanInput, "memberId"> & { memberId?: string }
   ) => Promise<WorkoutPlan>;
@@ -61,9 +65,24 @@ export interface UseWorkoutPlanResult {
   publishPlan: (planId?: string) => Promise<WorkoutPlan>;
   clearAlert: () => void;
   clearError: () => void;
+  clearSyncNotice: () => void;
 }
 
-export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
+export interface UseWorkoutPlanOptions {
+  liveSync?: boolean;
+  pollIntervalMs?: number;
+}
+
+function getPlanSignature(plan: WorkoutPlan | null): string {
+  if (!plan) return "none";
+  return `${plan.id}|${plan.status}|${plan.plan_title}|${plan.updated_at}`;
+}
+
+export function useWorkoutPlan(
+  memberId?: string,
+  options: UseWorkoutPlanOptions = {}
+): UseWorkoutPlanResult {
+  const { liveSync = true, pollIntervalMs = 4000 } = options;
   const { data: session, status } = useSession();
   const resolvedMemberId =
     memberId ??
@@ -81,54 +100,152 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
   );
   const [loading, setLoading] = useState<boolean>(Boolean(resolvedMemberId));
   const [mutating, setMutating] = useState<boolean>(false);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [alertBanner, setAlertBanner] = useState<string | null>(null);
 
+  const mutatingRef = useRef<boolean>(false);
+  const syncingRef = useRef<boolean>(false);
+  const hasInitialLoadedRef = useRef<boolean>(false);
+  const lastPlanSigRef = useRef<string | null>(null);
+  const suppressNextSyncNoticeRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    mutatingRef.current = mutating;
+  }, [mutating]);
+
   const clearAlert = useCallback(() => setAlertBanner(null), []);
   const clearError = useCallback(() => setError(null), []);
+  const clearSyncNotice = useCallback(() => setSyncNotice(null), []);
 
   useEffect(() => {
     setAvoidOverrides(null);
     setTipsOverrides(null);
     setConditionNoteOverride(null);
+    setSyncNotice(null);
+    hasInitialLoadedRef.current = false;
+    lastPlanSigRef.current = null;
   }, [resolvedMemberId]);
 
-  const refetch = useCallback(async () => {
-    if (!resolvedMemberId) {
-      setPlans([]);
-      setStats(null);
-      setDietPlan(null);
-      setLoading(false);
-      return;
-    }
+  const refetch = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (!resolvedMemberId) {
+        setPlans([]);
+        setStats(null);
+        setDietPlan(null);
+        setLoading(false);
+        hasInitialLoadedRef.current = false;
+        lastPlanSigRef.current = null;
+        return;
+      }
 
-    setLoading(true);
-    setError(null);
-    try {
-      const [fetchedPlans, fetchedStats, fetchedDiet] = await Promise.all([
-        fetchWorkoutPlans({ memberId: resolvedMemberId }),
-        fetchWorkoutStats(resolvedMemberId),
-        fetchDietPlan(resolvedMemberId).catch(() => null),
-      ]);
-      setPlans(fetchedPlans);
-      setStats(fetchedStats);
-      setDietPlan(fetchedDiet);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load workout plan"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [resolvedMemberId]);
+      if (silent && (syncingRef.current || mutatingRef.current)) {
+        return;
+      }
+
+      syncingRef.current = true;
+      if (silent) {
+        setSyncing(true);
+      } else {
+        setLoading(true);
+        setError(null);
+      }
+
+      try {
+        const [fetchedPlans, fetchedStats, fetchedDiet] = await Promise.all([
+          fetchWorkoutPlans({ memberId: resolvedMemberId }),
+          fetchWorkoutStats(resolvedMemberId),
+          fetchDietPlan(resolvedMemberId).catch(() => null),
+        ]);
+
+        const nextTop = fetchedPlans[0] ?? null;
+        const nextSig = getPlanSignature(nextTop);
+
+        if (
+          hasInitialLoadedRef.current &&
+          lastPlanSigRef.current !== null &&
+          lastPlanSigRef.current !== nextSig
+        ) {
+          if (suppressNextSyncNoticeRef.current) {
+            suppressNextSyncNoticeRef.current = false;
+          } else if (nextTop && nextTop.status === "published") {
+            setSyncNotice(
+              `Coach updated your plan: "${nextTop.plan_title}" is now live!`
+            );
+          }
+        }
+
+        hasInitialLoadedRef.current = true;
+        lastPlanSigRef.current = nextSig;
+
+        setPlans(fetchedPlans);
+        setStats(fetchedStats);
+        setDietPlan(fetchedDiet);
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load workout plan"
+          );
+        }
+      } finally {
+        syncingRef.current = false;
+        if (silent) {
+          setSyncing(false);
+        } else {
+          setLoading(false);
+        }
+      }
+    },
+    [resolvedMemberId]
+  );
+
+  const syncNow = useCallback(async () => {
+    await refetch({ silent: true });
+  }, [refetch]);
 
   useEffect(() => {
     if (status === "authenticated") {
-      void refetch();
+      void refetch({ silent: false });
     } else if (status === "unauthenticated") {
       setLoading(false);
     }
   }, [status, refetch]);
+
+  useEffect(() => {
+    if (!liveSync || status !== "authenticated" || !resolvedMemberId) {
+      return;
+    }
+
+    const handleForegroundSync = () => {
+      if (document.visibilityState === "visible") {
+        void refetch({ silent: true });
+      }
+    };
+
+    window.addEventListener("focus", handleForegroundSync);
+    document.addEventListener("visibilitychange", handleForegroundSync);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !mutatingRef.current) {
+        void refetch({ silent: true });
+      }
+    }, pollIntervalMs);
+
+    return () => {
+      window.removeEventListener("focus", handleForegroundSync);
+      document.removeEventListener("visibilitychange", handleForegroundSync);
+      window.clearInterval(interval);
+    };
+  }, [liveSync, pollIntervalMs, refetch, resolvedMemberId, status]);
+
+  useEffect(() => {
+    if (!syncNotice) return;
+    const t = window.setTimeout(() => setSyncNotice(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [syncNotice]);
 
   const activePlan = useMemo(() => {
     if (plans.length === 0) return null;
@@ -189,7 +306,8 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
           ...input,
           memberId: targetMemberId,
         });
-        await refetch();
+        suppressNextSyncNoticeRef.current = true;
+        await refetch({ silent: true });
         return plan;
       } catch (err) {
         const msg =
@@ -221,7 +339,8 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
           ...input,
           memberId: targetMemberId,
         });
-        await refetch();
+        suppressNextSyncNoticeRef.current = true;
+        await refetch({ silent: true });
         return plan;
       } catch (err) {
         const msg =
@@ -274,7 +393,8 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
         if (result.diet_plan) {
           setDietPlan(result.diet_plan);
         }
-        await refetch();
+        suppressNextSyncNoticeRef.current = true;
+        await refetch({ silent: true });
         return result;
       } catch (err) {
         const msg =
@@ -361,12 +481,14 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
       setMutating(true);
       setError(null);
       try {
+        suppressNextSyncNoticeRef.current = true;
         const result = await toggleExerciseService({
           planId: targetPlanId,
           day,
           exerciseId,
           completed,
         });
+        lastPlanSigRef.current = getPlanSignature(result.plan);
         setPlans((current) =>
           current.map((p) => (p.id === result.plan.id ? result.plan : p))
         );
@@ -389,8 +511,10 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
       setMutating(true);
       setError(null);
       try {
+        suppressNextSyncNoticeRef.current = true;
         const updated = await updateWorkoutPlanService(input);
-        await refetch();
+        lastPlanSigRef.current = getPlanSignature(updated);
+        await refetch({ silent: true });
         return updated;
       } catch (err) {
         const msg =
@@ -425,9 +549,13 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     latestConditionNote,
     loading,
     mutating,
+    syncing,
+    lastSyncedAt,
+    syncNotice,
     error,
     alertBanner,
     refetch,
+    syncNow,
     createPlan,
     generatePlan,
     rebalance,
@@ -437,5 +565,6 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     publishPlan,
     clearAlert,
     clearError,
+    clearSyncNotice,
   };
 }

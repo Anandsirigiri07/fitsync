@@ -13,12 +13,17 @@ export class HttpError extends Error {
   }
 }
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+} as const;
+
 export function ok<T>(data: T, status = 200) {
-  return NextResponse.json(data, { status });
+  return NextResponse.json(data, { status, headers: NO_STORE_HEADERS });
 }
 
 export function created<T>(data: T) {
-  return NextResponse.json(data, { status: 201 });
+  return NextResponse.json(data, { status: 201, headers: NO_STORE_HEADERS });
 }
 
 export function badRequest(message: string, details?: unknown) {

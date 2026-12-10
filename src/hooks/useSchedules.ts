@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   bookSession as bookSessionService,
@@ -28,7 +28,7 @@ export interface UseSchedulesResult {
   mutating: boolean;
   error: string | null;
   lastMessage: string | null;
-  refetch: () => Promise<void>;
+  refetch: (options?: { silent?: boolean }) => Promise<void>;
   createSchedule: (input: CreateScheduleInput) => Promise<ScheduleWithDetails>;
   bookSession: (
     scheduleId: string,
@@ -62,35 +62,67 @@ export function useSchedules(
   const [mutating, setMutating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastMessage, setLastMessage] = useState<string | null>(null);
+  const mutatingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    mutatingRef.current = mutating;
+  }, [mutating]);
 
   const clearError = useCallback(() => setError(null), []);
 
-  const refetch = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchSchedules({
-        memberId: resolvedMemberId,
-        trainerId,
-        includeBookings,
-      });
-      setSchedules(data);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load schedules"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [resolvedMemberId, trainerId, includeBookings]);
+  const refetch = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const data = await fetchSchedules({
+          memberId: resolvedMemberId,
+          trainerId,
+          includeBookings,
+        });
+        setSchedules(data);
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load schedules"
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [resolvedMemberId, trainerId, includeBookings]
+  );
 
   useEffect(() => {
     if (autoFetch && status === "authenticated") {
-      void refetch();
+      void refetch({ silent: false });
     } else if (status === "unauthenticated") {
       setLoading(false);
     }
   }, [autoFetch, status, refetch]);
+
+  useEffect(() => {
+    if (!autoFetch || status !== "authenticated") return;
+    const onForeground = () => {
+      if (document.visibilityState === "visible" && !mutatingRef.current) {
+        void refetch({ silent: true });
+      }
+    };
+    window.addEventListener("focus", onForeground);
+    document.addEventListener("visibilitychange", onForeground);
+    const interval = window.setInterval(onForeground, 8000);
+    return () => {
+      window.removeEventListener("focus", onForeground);
+      document.removeEventListener("visibilitychange", onForeground);
+      window.clearInterval(interval);
+    };
+  }, [autoFetch, refetch, status]);
 
   const createSchedule = useCallback(
     async (input: CreateScheduleInput) => {

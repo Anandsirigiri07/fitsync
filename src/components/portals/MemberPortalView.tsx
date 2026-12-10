@@ -107,8 +107,12 @@ export function MemberPortalView() {
     latestConditionNote,
     loading: planLoading,
     mutating: planMutating,
+    syncing: planSyncing,
+    syncNotice,
     error: planError,
     alertBanner,
+    syncNow,
+    clearSyncNotice,
     rebalance,
     generateDiet,
     toggleExercise,
@@ -144,6 +148,12 @@ export function MemberPortalView() {
 
   const routines = activePlan?.routines ?? [];
   const activeDay = routines[selectedDayIdx] ?? routines[0] ?? null;
+
+  useEffect(() => {
+    if (routines.length === 0 || selectedDayIdx >= routines.length) {
+      setSelectedDayIdx(0);
+    }
+  }, [activePlan?.id, routines.length, selectedDayIdx]);
 
   const dayTotal = activeDay?.exercises.length ?? 0;
   const dayCompleted =
@@ -639,29 +649,75 @@ export function MemberPortalView() {
         <div className="grid grid-cols-1 lg:grid-cols-[60fr_40fr] gap-6 items-start">
           {/* Left Column (60%): Guided Workout Player */}
           <section
+            aria-label="Guided Workout Plan"
             className={`bg-light-surface border border-light-outline-variant rounded-lg p-5 shadow-sm flex flex-col gap-5 transition-opacity duration-tab-slide ${
               rebalancingFade ? "opacity-30" : "opacity-100"
             }`}
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-light-outline-variant">
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2.5 flex-wrap">
+            {syncNotice ? (
+              <div
+                role="status"
+                className="animate-slide-down p-3 rounded-lg bg-light-primary-container border border-sage-green text-light-on-primary-container flex items-center justify-between gap-3"
+              >
+                <span className="font-body text-body-md font-medium">
+                  ✨ {syncNotice}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSyncNotice}
+                  className="font-label text-label-sm text-sage-green font-semibold hover:underline shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
+
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-light-outline-variant">
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="font-headline text-headline-md text-light-on-surface">
                     {activeDay?.focus ?? activePlan?.plan_title ?? "Guided Workout"}
                   </h2>
+                  {activePlan ? (
+                    <span
+                      aria-label="Published plan title"
+                      className="px-2.5 py-0.5 rounded-full bg-light-primary-container border border-sage-green/40 text-sage-green font-label text-label-sm font-semibold"
+                    >
+                      Plan: {activePlan.plan_title}
+                    </span>
+                  ) : null}
                   {activeDay?.is_recovery_adjusted ? (
                     <span className="animate-badge-pulse px-2.5 py-0.5 rounded-full bg-terracotta-container text-on-terracotta-container font-label text-label-md">
                       Active Recovery Adjusted
                     </span>
                   ) : null}
                 </div>
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  {activePlan
-                    ? `${activePlan.plan_title} · Tap each exercise as you finish.`
-                    : myProfile
-                      ? `Waiting for ${myProfile.assigned_trainer_name ?? "your coach"} to publish a plan for "${myProfile.fitness_goal || "your goal"}" (Injuries: ${myProfile.injuries || "None"}).`
-                      : "Enter your injuries & goal above so your coach and Gemini AI can build your plan."}
-                </p>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    {activePlan
+                      ? `Updated by ${activePlan.trainer_name ?? "your coach"} · Tap each exercise as you finish.`
+                      : myProfile
+                        ? `Waiting for ${myProfile.assigned_trainer_name ?? "your coach"} to publish a plan for "${myProfile.fitness_goal || "your goal"}" (Injuries: ${myProfile.injuries || "None"}).`
+                        : "Enter your injuries & goal above so your coach and Gemini AI can build your plan."}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={planSyncing || planLoading}
+                    onClick={() => void syncNow()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-sage-green hover:bg-light-primary-container disabled:opacity-60 shrink-0"
+                    title="Auto-syncs every 4s or click to check coach updates now"
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[14px] ${
+                        planSyncing ? "animate-spin" : ""
+                      }`}
+                      aria-hidden="true"
+                    >
+                      sync
+                    </span>
+                    <span>{planSyncing ? "Syncing..." : "Live Sync"}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Rest Countdown Timer */}

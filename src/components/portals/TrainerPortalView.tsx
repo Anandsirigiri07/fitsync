@@ -202,6 +202,9 @@ export function TrainerPortalView() {
   const [draftTitle, setDraftTitle] = useState("");
   const [draftRoutines, setDraftRoutines] = useState<WorkoutRoutineDay[]>([]);
   const [hasUnsavedLocalDraft, setHasUnsavedLocalDraft] = useState(false);
+  const [hasDirtyEdits, setHasDirtyEdits] = useState(false);
+  const hasDirtyEditsRef = useRef(false);
+  const lastMemberIdRef = useRef<string | undefined>(undefined);
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [alertDismissed, setAlertDismissed] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
@@ -238,13 +241,27 @@ export function TrainerPortalView() {
     targetMember?.preferred_days,
   ]);
 
-  // Sync active plan into editor
   useEffect(() => {
+    hasDirtyEditsRef.current = hasDirtyEdits;
+  }, [hasDirtyEdits]);
+
+  // Sync active plan into editor (without overwriting in-progress trainer edits on background polls)
+  useEffect(() => {
+    const memberChanged = lastMemberIdRef.current !== targetMember?.id;
+    lastMemberIdRef.current = targetMember?.id;
+
+    if (!memberChanged && (hasDirtyEditsRef.current || hasUnsavedLocalDraft)) {
+      return;
+    }
+
     if (activePlan) {
       setDraftTitle(activePlan.plan_title);
       setDraftRoutines(activePlan.routines);
       setHasUnsavedLocalDraft(false);
-      setSelectedDayIdx(0);
+      setHasDirtyEdits(false);
+      setSelectedDayIdx((idx) =>
+        memberChanged || idx >= activePlan.routines.length ? 0 : idx
+      );
     } else {
       setDraftTitle(
         targetMember
@@ -253,9 +270,10 @@ export function TrainerPortalView() {
       );
       setDraftRoutines([]);
       setHasUnsavedLocalDraft(false);
+      setHasDirtyEdits(false);
       setSelectedDayIdx(0);
     }
-  }, [activePlan?.id, activePlan?.updated_at, targetMember?.id]);
+  }, [activePlan?.id, activePlan?.updated_at, targetMember?.id, hasUnsavedLocalDraft]);
 
   useEffect(() => {
     return () => {
@@ -276,6 +294,7 @@ export function TrainerPortalView() {
     field: "sets" | "reps",
     delta: number
   ) => {
+    setHasDirtyEdits(true);
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -301,6 +320,7 @@ export function TrainerPortalView() {
     exerciseId: string,
     patch: Partial<WorkoutExercise>
   ) => {
+    setHasDirtyEdits(true);
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -315,6 +335,7 @@ export function TrainerPortalView() {
   };
 
   const removeExercise = (exerciseId: string) => {
+    setHasDirtyEdits(true);
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -328,6 +349,7 @@ export function TrainerPortalView() {
   };
 
   const handleAddExercise = () => {
+    setHasDirtyEdits(true);
     setDraftRoutines((prev) =>
       prev.map((day, idx) => {
         if (idx !== selectedDayIdx) return day;
@@ -352,6 +374,7 @@ export function TrainerPortalView() {
   };
 
   const handleAddDay = () => {
+    setHasDirtyEdits(true);
     const nextIdx = draftRoutines.length;
     const nextDayName = WEEK_DAYS[nextIdx] ?? `Day ${nextIdx + 1}`;
     setDraftRoutines((prev) => [
@@ -377,6 +400,7 @@ export function TrainerPortalView() {
   };
 
   const updateDayFocus = (focusText: string) => {
+    setHasDirtyEdits(true);
     setDraftRoutines((prev) =>
       prev.map((day, idx) =>
         idx === selectedDayIdx ? { ...day, focus: focusText } : day
@@ -439,6 +463,7 @@ export function TrainerPortalView() {
     );
     setDraftRoutines(starter);
     setHasUnsavedLocalDraft(true);
+    setHasDirtyEdits(true);
     setSelectedDayIdx(0);
     setPublishToast(
       `Loaded injury-aware manual template for ${targetMember.full_name}. Customize exercises below and click Publish!`
@@ -463,6 +488,7 @@ export function TrainerPortalView() {
       setDraftTitle(plan.plan_title);
       setDraftRoutines(plan.routines);
       setHasUnsavedLocalDraft(false);
+      setHasDirtyEdits(false);
       setSelectedDayIdx(0);
       setPublishToast(
         `AI draft "${plan.plan_title}" generated around "${injuriesInput}". Review & click Publish Plan to Member!`
@@ -476,29 +502,52 @@ export function TrainerPortalView() {
     if (!targetMember || draftRoutines.length === 0) return;
     const cleanTitle =
       draftTitle.trim() || `${targetMember.full_name} — Adaptive Split`;
+    const sanitizedRoutines: WorkoutRoutineDay[] = draftRoutines.map(
+      (d, dIdx) => ({
+        ...d,
+        day: d.day.trim() || WEEK_DAYS[dIdx] || `Day ${dIdx + 1}`,
+        focus: d.focus.trim() || "Guided Training Session",
+        exercises: d.exercises.map((ex, eIdx) => ({
+          ...ex,
+          id: ex.id.trim() || `ex-${dIdx + 1}-${eIdx + 1}`,
+          name: ex.name.trim() || `Exercise ${eIdx + 1}`,
+          sets: Math.max(1, Math.min(20, Math.round(ex.sets || 3))),
+          reps: ex.reps.trim() || "10",
+          rest_seconds: Math.max(
+            0,
+            Math.min(600, Math.round(ex.rest_seconds || 45))
+          ),
+          form_cue:
+            ex.form_cue.trim() || "Move steadily through a pain-free range.",
+        })),
+      })
+    );
 
-    if (activePlan && !hasUnsavedLocalDraft) {
-      await updatePlan({
-        planId: activePlan.id,
-        plan_title: cleanTitle,
-        routines: draftRoutines,
-        status,
-      });
-    } else {
-      await createPlan({
-        memberId: targetMember.id,
-        trainerId: effectiveTrainerId,
-        planTitle: cleanTitle,
-        routines: draftRoutines,
-        status,
-      });
-      setHasUnsavedLocalDraft(false);
-    }
+    const saved =
+      activePlan && !hasUnsavedLocalDraft
+        ? await updatePlan({
+            planId: activePlan.id,
+            plan_title: cleanTitle,
+            routines: sanitizedRoutines,
+            status,
+          })
+        : await createPlan({
+            memberId: targetMember.id,
+            trainerId: effectiveTrainerId,
+            planTitle: cleanTitle,
+            routines: sanitizedRoutines,
+            status,
+          });
+
+    setDraftTitle(saved.plan_title);
+    setDraftRoutines(saved.routines);
+    setHasUnsavedLocalDraft(false);
+    setHasDirtyEdits(false);
 
     setPublishToast(
       status === "published"
-        ? `Plan "${cleanTitle}" published — now live in ${targetMember.full_name}'s Member Portal!`
-        : "Draft saved to Neon Postgres."
+        ? `Plan "${saved.plan_title}" is now PUBLISHED · LIVE on ${targetMember.full_name}'s Member Portal!`
+        : "Draft saved to Neon Postgres (hidden from member until published)."
     );
   };
 
@@ -689,10 +738,17 @@ export function TrainerPortalView() {
                       type="text"
                       aria-label="Workout Plan Title"
                       value={draftTitle}
-                      onChange={(e) => setDraftTitle(e.target.value)}
+                      onChange={(e) => {
+                        setHasDirtyEdits(true);
+                        setDraftTitle(e.target.value);
+                      }}
                       className="font-headline text-headline-lg text-light-on-surface bg-transparent border-0 border-b border-transparent hover:border-light-outline-variant focus:border-sage-green focus:ring-0 px-0 py-0.5 flex-1 min-w-[260px]"
                     />
-                    {activePlan && !hasUnsavedLocalDraft ? (
+                    {hasDirtyEdits || hasUnsavedLocalDraft ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-label-sm font-semibold uppercase bg-amber-container text-on-amber-container">
+                        Unsaved Changes · Click Publish
+                      </span>
+                    ) : activePlan ? (
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-sm font-semibold uppercase ${
                           activePlan.status === "published"
@@ -703,10 +759,6 @@ export function TrainerPortalView() {
                         {activePlan.status === "published"
                           ? "Published · Live"
                           : "Draft · Review & Publish"}
-                      </span>
-                    ) : hasUnsavedLocalDraft ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-label-sm font-semibold uppercase bg-amber-container text-on-amber-container">
-                        Unsaved Template
                       </span>
                     ) : null}
                   </div>
