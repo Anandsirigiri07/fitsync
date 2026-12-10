@@ -17,7 +17,32 @@ export interface Profile {
   certifications: string | null;
   fitness_goal: string | null;
   injuries: string | null;
+  created_by_admin?: boolean;
   created_at: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  image?: string | null;
+}
+
+export interface RegisterMemberInput {
+  full_name: string;
+  email: string;
+  password: string;
+  fitness_goal?: string;
+  injuries?: string;
+}
+
+export interface AdminCreateTrainerInput {
+  full_name: string;
+  email: string;
+  specialty: string;
+  certifications?: string;
+  password?: string;
 }
 
 export interface TrainerAssignment {

@@ -25,6 +25,30 @@ export const createTrainerSchema = z.object({
   certifications: z.string().trim().optional().default(""),
 });
 
+export const adminCreateTrainerSchema = z.object({
+  full_name: z.string().trim().min(2, "Full name is required"),
+  email: z.string().trim().email("Valid email is required"),
+  specialty: z.string().trim().min(2, "Specialty specialty is required"),
+  certifications: z.string().trim().optional().default(""),
+  password: z
+    .string()
+    .trim()
+    .optional()
+    .refine((val) => !val || val.length >= 6, {
+      message: "Temporary password must be at least 6 characters",
+    }),
+});
+
+export const registerMemberSchema = z.object({
+  full_name: z.string().trim().min(2, "Full name is required"),
+  email: z.string().trim().email("Valid email is required"),
+  password: z
+    .string()
+    .min(6, "Password must be at least 6 characters"),
+  fitness_goal: z.string().trim().optional().default("General Fitness"),
+  injuries: z.string().trim().optional().default("None"),
+});
+
 export const assignTrainerSchema = z.object({
   member_id: uuidSchema,
   trainer_id: uuidSchema,

@@ -1,5 +1,5 @@
 -- FitSync AI - Neon Serverless Postgres Schema
--- Idempotent DDL script: safe to run repeatedly.
+-- Idempotent DDL script: safe to run repeatedly and upgrade existing tables.
 
 CREATE TABLE IF NOT EXISTS profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -10,8 +10,18 @@ CREATE TABLE IF NOT EXISTS profiles (
   certifications TEXT,
   fitness_goal TEXT,
   injuries TEXT,
+  password_hash TEXT,
+  created_by_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Upgrade path for databases created before auth columns were added
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS created_by_admin BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_email_lower
+  ON profiles (LOWER(email))
+  WHERE email IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS trainer_assignments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

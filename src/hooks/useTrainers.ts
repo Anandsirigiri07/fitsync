@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import {
+  adminCreateTrainer,
   assignTrainer,
-  createTrainer,
   fetchTrainers,
 } from "@/services/profileService";
 import { fetchWorkoutStats } from "@/services/workoutService";
 import type {
+  AdminCreateTrainerInput,
   AssignTrainerInput,
-  CreateTrainerInput,
   TrainerAssignment,
   TrainerWithStats,
   WorkoutStats,
@@ -22,11 +23,14 @@ export interface UseTrainersResult {
   mutating: boolean;
   error: string | null;
   refetch: () => Promise<void>;
-  addTrainer: (input: CreateTrainerInput) => Promise<TrainerWithStats>;
+  addTrainer: (
+    input: AdminCreateTrainerInput
+  ) => Promise<{ trainer: TrainerWithStats; message: string }>;
   assignMember: (input: AssignTrainerInput) => Promise<TrainerAssignment>;
 }
 
 export function useTrainers(): UseTrainersResult {
+  const { status } = useSession();
   const [trainers, setTrainers] = useState<TrainerWithStats[]>([]);
   const [alerts, setAlerts] = useState<WorkoutStats["trainer_alerts"]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -51,17 +55,21 @@ export function useTrainers(): UseTrainersResult {
   }, []);
 
   useEffect(() => {
-    void refetch();
-  }, [refetch]);
+    if (status === "authenticated") {
+      void refetch();
+    } else if (status === "unauthenticated") {
+      setLoading(false);
+    }
+  }, [status, refetch]);
 
   const addTrainer = useCallback(
-    async (input: CreateTrainerInput) => {
+    async (input: AdminCreateTrainerInput) => {
       setMutating(true);
       setError(null);
       try {
-        const created = await createTrainer(input);
+        const result = await adminCreateTrainer(input);
         await refetch();
-        return created;
+        return result;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to add trainer");
         throw err;

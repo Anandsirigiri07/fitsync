@@ -1,8 +1,11 @@
 import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
+import bcrypt from "bcryptjs";
 import { neon } from "@neondatabase/serverless";
 import type { WorkoutRoutineDay } from "../src/types/fitsync";
+
+const OWNER_EMAIL = "anandsirigiri2006@gmail.com";
 
 const SEED_IDS = {
   ADMIN_ANAND: "11111111-1111-4111-8111-111111111101",
@@ -71,17 +74,31 @@ async function seed() {
     await sql.query(stmt);
   }
 
-  console.log("2/5 Upserting demo profiles (1 Admin, 2 Trainers, 3 Members)...");
+  console.log("2/5 Upserting demo profiles (1 Owner/Admin, 2 Manager-Created Trainers, 3 Members)...");
+
+  // Ensure ONLY the hardcoded owner email holds the 'admin' role
+  await sql`
+    DELETE FROM profiles
+    WHERE role = 'admin' AND LOWER(email) <> LOWER(${OWNER_EMAIL})
+  `;
+
+  const trainerDemoHash = await bcrypt.hash("TrainerDemo123!", 10);
+  const memberDemoHash = await bcrypt.hash("MemberDemo123!", 10);
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  const adminHash = adminPassword ? await bcrypt.hash(adminPassword, 10) : null;
+
   const profilesData = [
     {
       id: SEED_IDS.ADMIN_ANAND,
-      full_name: "Anand Kumar",
-      email: "anand.kumar@fitsync.ai",
+      full_name: "Anand Sirigiri",
+      email: OWNER_EMAIL,
       role: "admin",
       specialty: null,
-      certifications: "ACE Fitness Facility Director",
+      certifications: "FitSync Owner & Center Manager",
       fitness_goal: null,
       injuries: null,
+      password_hash: adminHash,
+      created_by_admin: false,
     },
     {
       id: SEED_IDS.TRAINER_PRIYA,
@@ -92,6 +109,8 @@ async function seed() {
       certifications: "NASM-CPT, FRC Mobility Specialist",
       fitness_goal: null,
       injuries: null,
+      password_hash: trainerDemoHash,
+      created_by_admin: true,
     },
     {
       id: SEED_IDS.TRAINER_VIKRAM,
@@ -102,6 +121,8 @@ async function seed() {
       certifications: "CSCS, CrossFit Level 2",
       fitness_goal: null,
       injuries: null,
+      password_hash: trainerDemoHash,
+      created_by_admin: true,
     },
     {
       id: SEED_IDS.MEMBER_RAHUL,
@@ -112,6 +133,8 @@ async function seed() {
       certifications: null,
       fitness_goal: "Post-Injury Rehab & Core Stability",
       injuries: "Lower back pain",
+      password_hash: memberDemoHash,
+      created_by_admin: false,
     },
     {
       id: SEED_IDS.MEMBER_SNEHA,
@@ -122,6 +145,8 @@ async function seed() {
       certifications: null,
       fitness_goal: "Fat Loss",
       injuries: "Left knee strain",
+      password_hash: memberDemoHash,
+      created_by_admin: false,
     },
     {
       id: SEED_IDS.MEMBER_ARJUN,
@@ -132,21 +157,47 @@ async function seed() {
       certifications: null,
       fitness_goal: "Muscle Gain",
       injuries: "None",
+      password_hash: memberDemoHash,
+      created_by_admin: false,
     },
   ];
 
   const resolvedIds = new Map<string, string>();
   for (const p of profilesData) {
     const rows = (await sql`
-      INSERT INTO profiles (id, full_name, email, role, specialty, certifications, fitness_goal, injuries)
-      VALUES (${p.id}, ${p.full_name}, ${p.email}, ${p.role}, ${p.specialty}, ${p.certifications}, ${p.fitness_goal}, ${p.injuries})
+      INSERT INTO profiles (
+        id,
+        full_name,
+        email,
+        role,
+        specialty,
+        certifications,
+        fitness_goal,
+        injuries,
+        password_hash,
+        created_by_admin
+      )
+      VALUES (
+        ${p.id},
+        ${p.full_name},
+        ${p.email.toLowerCase()},
+        ${p.role},
+        ${p.specialty},
+        ${p.certifications},
+        ${p.fitness_goal},
+        ${p.injuries},
+        ${p.password_hash},
+        ${p.created_by_admin}
+      )
       ON CONFLICT (email) DO UPDATE SET
         full_name = EXCLUDED.full_name,
         role = EXCLUDED.role,
         specialty = EXCLUDED.specialty,
         certifications = EXCLUDED.certifications,
         fitness_goal = EXCLUDED.fitness_goal,
-        injuries = EXCLUDED.injuries
+        injuries = EXCLUDED.injuries,
+        password_hash = COALESCE(EXCLUDED.password_hash, profiles.password_hash),
+        created_by_admin = EXCLUDED.created_by_admin
       RETURNING id
     `) as Array<{ id: string }>;
     resolvedIds.set(p.email, rows[0].id);

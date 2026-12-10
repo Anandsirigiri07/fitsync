@@ -1,14 +1,22 @@
 import { NextRequest } from "next/server";
 import { handleApiError, ok } from "@/lib/http";
 import { listWorkoutPlans, updateWorkoutPlan } from "@/lib/queries";
+import { requireAuth, requireRole } from "@/lib/rbac";
 import { updateWorkoutPlanSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    const memberId = request.nextUrl.searchParams.get("memberId") ?? undefined;
-    const trainerId = request.nextUrl.searchParams.get("trainerId") ?? undefined;
+    const caller = await requireAuth();
+    const requestedMemberId =
+      request.nextUrl.searchParams.get("memberId") ?? undefined;
+    const trainerId =
+      request.nextUrl.searchParams.get("trainerId") ?? undefined;
+
+    const memberId =
+      caller.role === "member" ? caller.id : requestedMemberId;
+
     const plans = await listWorkoutPlans({ memberId, trainerId });
     return ok({ plans });
   } catch (error) {
@@ -18,6 +26,7 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    await requireRole(["admin", "trainer"]);
     const body = await request.json();
     const input = updateWorkoutPlanSchema.parse(body);
     const plan = await updateWorkoutPlan(input);

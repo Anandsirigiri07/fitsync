@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useOptionalDemoRole } from "@/context/RoleContext";
+import { useSession } from "next-auth/react";
 import {
   bookSession as bookSessionService,
   cancelBooking as cancelBookingService,
@@ -52,12 +52,10 @@ export function useSchedules(
     autoFetch = true,
   } = options;
 
-  const roleCtx = useOptionalDemoRole();
+  const { data: session, status } = useSession();
   const resolvedMemberId =
     memberId ??
-    (roleCtx?.activeProfile?.role === "member"
-      ? roleCtx.activeProfile.id
-      : undefined);
+    (session?.user?.role === "member" ? session.user.id : undefined);
 
   const [schedules, setSchedules] = useState<ScheduleWithDetails[]>([]);
   const [loading, setLoading] = useState<boolean>(autoFetch);
@@ -87,10 +85,12 @@ export function useSchedules(
   }, [resolvedMemberId, trainerId, includeBookings]);
 
   useEffect(() => {
-    if (autoFetch) {
+    if (autoFetch && status === "authenticated") {
       void refetch();
+    } else if (status === "unauthenticated") {
+      setLoading(false);
     }
-  }, [autoFetch, refetch]);
+  }, [autoFetch, status, refetch]);
 
   const createSchedule = useCallback(
     async (input: CreateScheduleInput) => {
@@ -118,8 +118,7 @@ export function useSchedules(
     async (scheduleId: string, targetMemberId?: string) => {
       const effectiveMemberId = targetMemberId ?? resolvedMemberId;
       if (!effectiveMemberId) {
-        const msg =
-          "A memberId is required to book a session (or switch demo role to a member).";
+        const msg = "Authenticated member account required to book a session.";
         setError(msg);
         throw new Error(msg);
       }

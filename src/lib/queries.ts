@@ -1069,3 +1069,19 @@ export async function getWorkoutStats(memberId?: string): Promise<WorkoutStats> 
     trainer_alerts: trainerAlertRows,
   };
 }
+
+export async function getBookingMemberId(bookingId: string): Promise<string | null> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT member_id FROM bookings WHERE id = ${bookingId} LIMIT 1
+  `) as Array<{ member_id: string }>;
+  return rows[0]?.member_id ?? null;
+}
+
+export async function getWorkoutPlanMemberId(planId: string): Promise<string | null> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT member_id FROM workout_plans WHERE id = ${planId} LIMIT 1
+  `) as Array<{ member_id: string }>;
+  return rows[0]?.member_id ?? null;
+}

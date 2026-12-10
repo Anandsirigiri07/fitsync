@@ -1,10 +1,10 @@
 # fitsync
 
-**FitSync AI** — Online Fitness Management System backend, Neon Serverless Postgres database layer, Gemini (`gemini-3.5-flash-lite`) adaptive workout engine, and React hook/context layer designed for binding directly to Stitch UI components.
+**FitSync AI** — Online Fitness Management System with Auth.js v5 (Google OAuth + Credentials), locked Role-Based Access Control (Owner `/admin`, Invite-Only Trainer `/trainer`, Member `/member`), Neon Serverless Postgres, Gemini (`gemini-3.5-flash-lite`) adaptive workout engine, and React data hooks ready for Stitch UI integration.
 
 ## Quick Start
 
-1. Copy `.env.example` to `.env` (or edit `.env`) and add your `DATABASE_URL` (Neon Postgres) and `GEMINI_API_KEY` (Google AI Studio).
+1. Edit `.env` (see `.env.example`) and add `DATABASE_URL`, `GEMINI_API_KEY`, `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET`.
 2. Install dependencies:
    ```bash
    npm install
@@ -17,5 +17,6 @@
    ```bash
    npm run dev
    ```
+5. Open `http://localhost:3000/login`.
 
-See [SETUP_GUIDE.md](./SETUP_GUIDE.md) for full React hook signatures (`useDemoRole`, `useSchedules`, `useWorkoutPlan`, `useMembers`, `useTrainers`), client service functions (`generateWorkoutPlan`, `rebalanceWorkout`, `bookSession`), and API route documentation.
+See [SETUP_GUIDE.md](./SETUP_GUIDE.md) for Google OAuth setup, RBAC rules, React hook signatures (`useAuth`, `useSchedules`, `useWorkoutPlan`, `useMembers`, `useTrainers`), client service functions (`generateWorkoutPlan`, `rebalanceWorkout`, `bookSession`, `adminCreateTrainer`), and API route documentation.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import {
   assignTrainer,
   createMember,
@@ -29,6 +30,7 @@ export interface UseMembersResult {
 }
 
 export function useMembers(): UseMembersResult {
+  const { status } = useSession();
   const [members, setMembers] = useState<MemberWithTrainer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [mutating, setMutating] = useState<boolean>(false);
@@ -48,8 +50,12 @@ export function useMembers(): UseMembersResult {
   }, []);
 
   useEffect(() => {
-    void refetch();
-  }, [refetch]);
+    if (status === "authenticated") {
+      void refetch();
+    } else if (status === "unauthenticated") {
+      setLoading(false);
+    }
+  }, [status, refetch]);
 
   const addMember = useCallback(
     async (input: CreateMemberInput) => {

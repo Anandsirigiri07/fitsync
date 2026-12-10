@@ -1,3 +1,9 @@
+export {
+  useAuth,
+  type AuthActionResult,
+  type SignInCredentialsParams,
+  type UseAuthResult,
+} from "./useAuth";
 export { useMembers, type UseMembersResult } from "./useMembers";
 export {
   useSchedules,

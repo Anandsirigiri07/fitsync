@@ -1,40 +1,56 @@
-# FitSync AI — Setup & Stitch Integration Guide
+# FitSync AI — Setup, Authentication & Stitch Integration Guide
 
-FitSync AI separates all Neon Serverless Postgres queries, Gemini `gemini-3.5-flash-lite` AI calls, and business logic behind Next.js App Router API routes (`src/app/api/*`), paired with a typed client service layer (`src/services/*`), React Context (`src/context/RoleContext.tsx`), and React hooks (`src/hooks/*`).
+FitSync AI separates all Neon Serverless Postgres queries, Gemini `gemini-3.5-flash-lite` AI calls, Auth.js v5 session/RBAC enforcement, and business logic behind Next.js App Router API routes (`src/app/api/*`), paired with a typed client service layer (`src/services/*`) and React hooks (`src/hooks/*`).
 
 ---
 
 ## 1. Configure Environment Variables (`.env`)
 
-Open the root `.env` file (created for you next to `package.json`) and paste your credentials:
+Open the root `.env` file and paste your credentials:
 
 ```env
-# Neon Serverless Postgres connection string (from Neon Console -> Connect)
+# 1. Neon Serverless Postgres connection string (Neon Console -> Connect)
 DATABASE_URL="postgresql://<user>:<password>@<ep-host>.aws.neon.tech/<dbname>?sslmode=require"
 
-# Google AI Studio API Key (from https://aistudio.google.com/apikey)
+# 2. Google AI Studio API Key (https://aistudio.google.com/apikey)
 GEMINI_API_KEY="AIza..."
+
+# 3. Auth.js (NextAuth v5) Secret — generate with: npx auth secret (or `openssl rand -base64 32`)
+AUTH_SECRET="your-random-32-plus-char-secret"
+
+# 4. Google OAuth 2.0 Credentials (Google Cloud Console -> APIs & Services -> Credentials -> OAuth 2.0 Client ID)
+GOOGLE_CLIENT_ID="1234567890-xxxx.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="GOCSPX-xxxxxxxxxxxx"
 ```
 
-> **Security Note:** Neither `DATABASE_URL` nor `GEMINI_API_KEY` has a `NEXT_PUBLIC_` prefix. All Neon queries (`src/lib/db.ts`, `src/lib/queries.ts`) and Gemini API calls (`src/lib/gemini.ts`) run strictly on the server inside API routes.
+### Google Cloud Console OAuth Redirect URI
+When creating your Web Application OAuth 2.0 Client ID in Google Cloud Console:
+- **Authorized JavaScript origins:** `http://localhost:3000` (and your production Vercel domain)
+- **Authorized redirect URIs:**
+  - `http://localhost:3000/api/auth/callback/google`
+  - `https://<your-production-domain>/api/auth/callback/google`
+
+> **Optional Owner Email/Password Login:** By default, `anandsirigiri2006@gmail.com` signs in via **Continue with Google** (with `password_hash` left `NULL`). If you also want to test email/password login as the Owner locally, set `SEED_ADMIN_PASSWORD="YourPassword"` in `.env` before running `npx tsx db/seed.ts`.
 
 ---
 
-## 2. Create Neon Tables & Seed Demo Data
+## 2. Apply Neon Schema & Seed Demo Data
 
-Run the idempotent schema + seed script:
+Run the idempotent schema + seed command:
 
 ```bash
 npx tsx db/seed.ts
 ```
 
-*(Equivalent script: `npm run db:seed`)*
-
-This reads `.env`, executes [`db/schema.sql`](db/schema.sql) to create all 6 tables (`profiles`, `trainer_assignments`, `schedules`, `bookings`, `workout_plans`, `readiness_logs`), and seeds:
-- **1 Admin:** `Anand Kumar`
-- **2 Trainers:** `Coach Priya` (`Mobility & Weight Loss`), `Coach Vikram` (`Strength & HIIT`)
-- **3 Members:** `Rahul Verma` (`Lower back pain`), `Sneha Nair` (`Left knee strain`), `Arjun Rao` (`None`)
-- **Active Trainer Assignments**, **4 Upcoming Schedule Slots** (including a full + waitlisted slot), **1 Published Workout Plan** for Rahul, and **Sample Readiness Logs**.
+This applies [`db/schema.sql`](db/schema.sql) (including `password_hash` and `created_by_admin` on `profiles`) and seeds:
+- **Sole Owner / Center Manager (`admin`):** `anandsirigiri2006@gmail.com` (`Anand Sirigiri`)
+- **Manager-Created Trainers (`trainer`, `created_by_admin = TRUE`):**
+  - `priya@fitsync.ai` / `TrainerDemo123!` (`Coach Priya` — Mobility & Weight Loss)
+  - `vikram@fitsync.ai` / `TrainerDemo123!` (`Coach Vikram` — Strength & HIIT)
+- **Sample Members (`member`):**
+  - `rahul.verma@fitsync.ai` / `MemberDemo123!` (`Rahul Verma` — Lower back pain)
+  - `sneha.nair@fitsync.ai` / `MemberDemo123!` (`Sneha Nair` — Left knee strain)
+  - `arjun.rao@fitsync.ai` / `MemberDemo123!` (`Arjun Rao` — None)
 
 Start the development server:
 
@@ -42,30 +58,39 @@ Start the development server:
 npm run dev
 ```
 
-Visit `http://localhost:3000` to verify endpoints using the minimal unstyled wireframe test page (`src/components/WireframeVerifier.tsx`) before dropping in your Stitch UI screens.
+Visit `http://localhost:3000/login` to sign in via Google OAuth, Email/Password, Member Registration, or the Demo Quick-Fill helper.
 
 ---
 
-## 3. React Hooks & Service Signatures (For Binding Stitch UI)
+## 3. Locked RBAC & Portal Routing Rules
 
-Wrap your root layout (`src/app/layout.tsx`, already wired) with `<RoleProvider>`, then import hooks from `@/hooks` or services from `@/services` in any `"use client"` Stitch component.
+1. **Owner / Center Manager (`/admin`):** Only `anandsirigiri2006@gmail.com` is allowed to hold `role = 'admin'`. Signing in via Google or email on either login tab automatically upserts `role = 'admin'` and routes to `/admin`.
+2. **Trainers (`/trainer`):** Public trainer registration is blocked. Trainers must be pre-created/whitelisted by the logged-in Owner via `POST /api/admin/create-trainer`. Unlisted emails attempting login on the Trainer tab receive: *"Access Denied: Trainer accounts can only be created by the Center Manager."*
+3. **Members (`/member`):** All other Google OAuth sign-ins or public registrations default to `role = 'member'` and route to `/member`. Both `src/proxy.ts` and Server Component guards (`requirePortalSession`) enforce strict portal redirects.
 
-### `useDemoRole` (`src/context/RoleContext.tsx`)
+---
+
+## 4. React Hooks & Service Signatures (For Binding Stitch UI)
+
+The root layout (`src/app/layout.tsx`) wraps your app in `<AuthProviders>` (`SessionProvider` + `RoleProvider`). Import hooks from `@/hooks` and standalone services from `@/services`.
+
+### `useAuth` (`src/hooks/useAuth.ts`)
 
 ```ts
-import { useDemoRole } from "@/hooks";
+import { useAuth } from "@/hooks";
 
 const {
-  activeProfile,   // Profile | null — currently active Admin, Trainer, or Member
-  activeRole,      // "admin" | "trainer" | "member"
-  profiles,        // Profile[] — all profiles loaded from GET /api/profiles
-  profilesByRole,  // Record<"admin" | "trainer" | "member", Profile[]>
-  loading,         // boolean
-  error,           // string | null
-  switchRole,      // (role: "admin" | "trainer" | "member", profileId?: string) => void
-  switchProfile,   // (profileId: string) => void
-  refreshProfiles, // () => Promise<void>
-} = useDemoRole();
+  user,                  // { id, email, name, role, image } | null
+  role,                  // "admin" | "trainer" | "member" | null
+  status,                // "loading" | "authenticated" | "unauthenticated"
+  isLoading,             // boolean
+  isAuthenticated,       // boolean
+  signInWithGoogle,      // (intent?: "member" | "trainer", callbackUrl?: string) => Promise<void>
+  signInWithCredentials, // ({ email, password, loginRole?, callbackUrl? }) => Promise<AuthActionResult>
+  registerMember,        // ({ full_name, email, password, fitness_goal?, injuries? }) => Promise<AuthActionResult>
+  signOut,               // (callbackUrl?: string) => Promise<void>
+  refreshSession,        // () => Promise<void>
+} = useAuth();
 ```
 
 ### `useSchedules` (`src/hooks/useSchedules.ts`)
@@ -74,18 +99,18 @@ const {
 import { useSchedules } from "@/hooks";
 
 const {
-  schedules,     // ScheduleWithDetails[] (includes booked_count, waitlisted_count, spots_remaining, is_full, my_booking_status, bookings)
+  schedules,     // ScheduleWithDetails[]
   loading,       // boolean
   mutating,      // boolean
-  error,         // string | null (populated with 409 conflict reason if trainer or zone overlaps)
-  lastMessage,   // string | null (e.g. waitlist / promotion confirmation)
+  error,         // string | null (409 trainer/zone conflict message if any)
+  lastMessage,   // string | null
   refetch,       // () => Promise<void>
   createSchedule,// (input: CreateScheduleInput) => Promise<ScheduleWithDetails>
   bookSession,   // (scheduleId: string, memberId?: string) => Promise<BookSessionResult>
   cancelBooking, // (input: { bookingId?: string; scheduleId?: string; memberId?: string }) => Promise<CancelBookingResult>
   clearError,    // () => void
 } = useSchedules(options?: {
-  memberId?: string;        // Defaults to activeProfile.id when activeRole === "member"
+  memberId?: string;        // Defaults to authenticated user's id when role === "member"
   trainerId?: string;
   includeBookings?: boolean;
   autoFetch?: boolean;
@@ -99,87 +124,63 @@ import { useWorkoutPlan } from "@/hooks";
 
 const {
   plans,         // WorkoutPlan[]
-  activePlan,    // WorkoutPlan | null (latest published plan, or latest draft)
-  stats,         // WorkoutStats | null (adherence_percentage, day_breakdown, weekly_readiness, trainer_alerts)
+  activePlan,    // WorkoutPlan | null
+  stats,         // WorkoutStats | null
   loading,       // boolean
   mutating,      // boolean
   error,         // string | null
-  alertBanner,   // string | null (auto-populated when rebalance triggers recovery mode)
+  alertBanner,   // string | null
   refetch,       // () => Promise<void>
-  generatePlan,  // (input: Omit<GenerateWorkoutPlanInput, "memberId"> & { memberId?: string }) => Promise<WorkoutPlan>
-  rebalance,     // (input: Omit<RebalanceWorkoutInput, "memberId"> & { memberId?: string }) => Promise<RebalanceWorkoutResult>
+  generatePlan,  // (input) => Promise<WorkoutPlan>
+  rebalance,     // (input) => Promise<RebalanceWorkoutResult>
   toggleExercise,// (day: string, exerciseId: string, completed?: boolean, planId?: string) => Promise<void>
   updatePlan,    // (input: UpdateWorkoutPlanInput) => Promise<WorkoutPlan>
   publishPlan,   // (planId?: string) => Promise<WorkoutPlan>
   clearAlert,    // () => void
   clearError,    // () => void
-} = useWorkoutPlan(memberId?: string); // Defaults to activeProfile.id when activeRole === "member"
+} = useWorkoutPlan(memberId?: string); // Defaults to authenticated user's id when role === "member"
 ```
 
-### Additional Directory Hooks (`src/hooks/useMembers.ts`, `src/hooks/useTrainers.ts`)
+### `useMembers` & `useTrainers` (`src/hooks/useMembers.ts`, `src/hooks/useTrainers.ts`)
 
 ```ts
 import { useMembers, useTrainers } from "@/hooks";
 
 const { members, addMember, editMember, removeMember, assignMemberTrainer, refetch } = useMembers();
 const { trainers, alerts, addTrainer, assignMember, refetch } = useTrainers();
+// Note: addTrainer() calls POST /api/admin/create-trainer (Owner-only)
 ```
 
-### Standalone Service Functions (`src/services/`)
-
-If you want to trigger mutations directly outside hooks (or in custom handlers):
+### Standalone Services (`src/services/`)
 
 ```ts
 import {
+  adminCreateTrainer,
+  bookSession,
   generateWorkoutPlan,
   rebalanceWorkout,
-  bookSession,
 } from "@/services";
-
-// 1. Generate safe, injury-aware workout plan via Gemini 3.5 Flash-Lite
-const plan = await generateWorkoutPlan({
-  memberId: string,
-  trainerId: string,
-  fitnessGoal: string,
-  injuries: string,
-  fitnessLevel: "Beginner" | "Intermediate" | "Advanced" | string,
-  daysPerWeek: number,
-  planTitle?: string,
-  status?: "draft" | "published", // defaults to "draft"
-});
-// -> Promise<WorkoutPlan>
-
-// 2. Fatigue & Soreness Auto-Rebalancer (triggers Gemini swap when sorenessScore >= 4 or sleepScore <= 2)
-const rebalanceResult = await rebalanceWorkout({
-  memberId: string,
-  sleepScore: number,    // 1..5
-  sorenessScore: number, // 1..5
-  dayName?: string,      // optional day override; defaults to next incomplete day
-  notes?: string,
-});
-// -> Promise<{ rebalanced, alert_banner, trainer_notified, readiness_log, workout_plan, adjusted_day }>
-
-// 3. Live Capacity Booking Engine (auto-books or auto-waitlists if full)
-const bookingResult = await bookSession(scheduleId: string, memberId: string);
-// -> Promise<{ booking, message, was_waitlisted }>
 ```
 
 ---
 
-## 4. Server API Route Reference
+## 5. Server API Route Reference
 
-| Method & Path | Purpose |
-|---|---|
-| `GET /api/health` | Verifies `.env` configuration & Neon DB ping |
-| `GET /api/profiles?role=` | Lists seeded/live profiles for `useDemoRole()` |
-| `GET / POST / PATCH / DELETE /api/members` | Member CRUD with assigned trainer metadata |
-| `GET / POST /api/trainers` | Trainer listing (with counts) & creation |
-| `POST /api/trainers/assign` | Assigns/reassigns a trainer to a member |
-| `GET / POST /api/schedules` | Lists schedules & creates slots with HTTP 409 trainer/zone conflict detection |
-| `POST /api/bookings` | Books session or auto-assigns `'waitlisted'` when at `max_capacity` |
-| `PATCH /api/bookings/cancel` | Cancels booking & promotes earliest `'waitlisted'` member to `'booked'` |
-| `POST /api/ai/generate-plan` | Calls `gemini-3.5-flash-lite` structured JSON output & saves plan |
-| `POST /api/ai/rebalance-workout` | Logs readiness & auto-rebalances routine if `soreness >= 4` or `sleep <= 2` |
-| `GET / PATCH /api/workouts` | Lists plans & allows trainers to edit/publish routines |
-| `PATCH /api/workouts/toggle-exercise` | Toggles `completed` on an exercise in JSONB & returns updated stats |
-| `GET /api/workouts/stats?memberId=` | Returns adherence %, day breakdown, weekly readiness, and trainer alerts |
+| Method & Path | Access | Purpose |
+|---|---|---|
+| `GET /api/health` | Public | Verifies `.env` configuration & Neon DB ping |
+| `GET / POST /api/auth/[...nextauth]` | Public | Auth.js v5 Google OAuth & Credentials endpoints |
+| `POST /api/auth/register` | Public | Member-only account registration (`bcryptjs`) |
+| `POST /api/admin/create-trainer` | Owner (`admin`) only | Creates or whitelists a trainer account |
+| `GET /api/profiles` | Authenticated | Lists profiles (scoped to self for members) |
+| `GET / POST / PATCH / DELETE /api/members` | RBAC-scoped | Member management & trainer assignment metadata |
+| `GET / POST /api/trainers` | Auth (`POST`: Owner only) | Trainer stats listing & Owner-only creation |
+| `POST /api/trainers/assign` | `admin`, `trainer` | Assigns a trainer to a member |
+| `GET / POST /api/schedules` | Auth (`POST`: `admin`/`trainer`) | Lists schedules & creates slots with 409 conflict checks |
+| `POST /api/bookings` | Authenticated | Books spot or auto-waitlists when at `max_capacity` |
+| `PATCH /api/bookings/cancel` | Authenticated | Cancels booking & promotes earliest waitlisted member |
+| `POST /api/ai/generate-plan` | `admin`, `trainer` | Generates injury-safe weekly split via `gemini-3.5-flash-lite` |
+| `POST /api/ai/rebalance-workout` | Authenticated | Rebalances routine when `soreness >= 4` or `sleep <= 2` |
+| `GET / PATCH /api/workouts` | Auth (`PATCH`: `admin`/`trainer`) | Lists, edits, and publishes workout plans |
+| `PATCH /api/workouts/toggle-exercise` | Authenticated | Toggles exercise completion & returns updated stats |
+| `GET /api/workouts/stats` | Authenticated | Returns adherence %, readiness history, and trainer alerts |

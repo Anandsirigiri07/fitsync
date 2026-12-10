@@ -1,10 +1,12 @@
 import { apiRequest } from "@/services/apiClient";
 import type {
+  AdminCreateTrainerInput,
   AssignTrainerInput,
   CreateMemberInput,
   CreateTrainerInput,
   MemberWithTrainer,
   Profile,
+  RegisterMemberInput,
   TrainerAssignment,
   TrainerWithStats,
   UpdateMemberInput,
@@ -75,4 +77,26 @@ export async function assignTrainer(
     }
   );
   return data.assignment;
+}
+
+export async function adminCreateTrainer(
+  input: AdminCreateTrainerInput
+): Promise<{ trainer: TrainerWithStats; message: string }> {
+  return apiRequest<{ trainer: TrainerWithStats; message: string }>(
+    "/api/admin/create-trainer",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function registerMemberAccount(
+  input: RegisterMemberInput
+): Promise<Profile> {
+  const data = await apiRequest<{ member: Profile }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return data.member;
 }

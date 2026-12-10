@@ -1,12 +1,13 @@
 import { NextRequest } from "next/server";
 import { rebalanceRoutineForFatigue } from "@/lib/gemini";
-import { handleApiError, notFound, ok } from "@/lib/http";
+import { handleApiError, HttpError, notFound, ok } from "@/lib/http";
 import {
   getActiveWorkoutPlanForMember,
   getProfileById,
   insertReadinessLog,
   updateWorkoutPlan,
 } from "@/lib/queries";
+import { requireAuth } from "@/lib/rbac";
 import { rebalanceWorkoutSchema } from "@/lib/validators";
 import type { RebalanceWorkoutResult, WorkoutRoutineDay } from "@/types/fitsync";
 
@@ -32,8 +33,17 @@ function pickTargetRoutineDay(
 
 export async function POST(request: NextRequest) {
   try {
+    const caller = await requireAuth();
     const body = await request.json();
     const input = rebalanceWorkoutSchema.parse(body);
+
+    if (caller.role === "member" && input.memberId !== caller.id) {
+      throw new HttpError(
+        403,
+        "Members can only submit readiness check-ins for their own account.",
+        "FORBIDDEN"
+      );
+    }
 
     const [member, activePlan] = await Promise.all([
       getProfileById(input.memberId),

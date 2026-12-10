@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { RoleProvider } from "@/context/RoleContext";
+import { AuthProviders } from "@/components/AuthProviders";
 
 export const metadata: Metadata = {
-  title: "FitSync AI — Backend & Data Layer Sandbox",
+  title: "FitSync AI — Online Fitness Management System",
   description:
-    "Online Fitness Management System backend, Neon Postgres, Gemini 3.5 Flash-Lite AI, and React hook layer.",
+    "Role-based Fitness Management System powered by Neon Postgres, Auth.js, and Gemini 3.5 Flash-Lite.",
 };
 
 export default function RootLayout({
@@ -14,8 +14,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>
-        <RoleProvider defaultRole="admin">{children}</RoleProvider>
+      <body style={{ margin: 0, backgroundColor: "#F8F9FA", color: "#1F2937" }}>
+        <AuthProviders>{children}</AuthProviders>
       </body>
     </html>
   );

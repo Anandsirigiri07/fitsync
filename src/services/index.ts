@@ -1,5 +1,6 @@
 export { FitSyncApiError, apiRequest } from "./apiClient";
 export {
+  adminCreateTrainer,
   assignTrainer,
   createMember,
   createTrainer,
@@ -7,6 +8,7 @@ export {
   fetchMembers,
   fetchProfiles,
   fetchTrainers,
+  registerMemberAccount,
   updateMember,
 } from "./profileService";
 export {

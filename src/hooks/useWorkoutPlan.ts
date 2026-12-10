@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useOptionalDemoRole } from "@/context/RoleContext";
+import { useSession } from "next-auth/react";
 import {
   fetchWorkoutPlans,
   fetchWorkoutStats,
@@ -47,12 +47,10 @@ export interface UseWorkoutPlanResult {
 }
 
 export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
-  const roleCtx = useOptionalDemoRole();
+  const { data: session, status } = useSession();
   const resolvedMemberId =
     memberId ??
-    (roleCtx?.activeProfile?.role === "member"
-      ? roleCtx.activeProfile.id
-      : undefined);
+    (session?.user?.role === "member" ? session.user.id : undefined);
 
   const [plans, setPlans] = useState<WorkoutPlan[]>([]);
   const [stats, setStats] = useState<WorkoutStats | null>(null);
@@ -91,8 +89,12 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
   }, [resolvedMemberId]);
 
   useEffect(() => {
-    void refetch();
-  }, [refetch]);
+    if (status === "authenticated") {
+      void refetch();
+    } else if (status === "unauthenticated") {
+      setLoading(false);
+    }
+  }, [status, refetch]);
 
   const activePlan = useMemo(() => {
     if (plans.length === 0) return null;
