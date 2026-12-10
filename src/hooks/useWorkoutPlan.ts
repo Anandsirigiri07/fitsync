@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
+  createWorkoutPlan as createWorkoutPlanService,
   fetchWorkoutPlans,
   fetchWorkoutStats,
   generateWorkoutPlan as generateWorkoutPlanService,
@@ -11,6 +12,7 @@ import {
   updateWorkoutPlan as updateWorkoutPlanService,
 } from "@/services/workoutService";
 import type {
+  CreateManualWorkoutPlanInput,
   GenerateWorkoutPlanInput,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
@@ -28,6 +30,9 @@ export interface UseWorkoutPlanResult {
   error: string | null;
   alertBanner: string | null;
   refetch: () => Promise<void>;
+  createPlan: (
+    input: Omit<CreateManualWorkoutPlanInput, "memberId"> & { memberId?: string }
+  ) => Promise<WorkoutPlan>;
   generatePlan: (
     input: Omit<GenerateWorkoutPlanInput, "memberId"> & { memberId?: string }
   ) => Promise<WorkoutPlan>;
@@ -98,8 +103,40 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
 
   const activePlan = useMemo(() => {
     if (plans.length === 0) return null;
-    return plans.find((p) => p.status === "published") ?? plans[0] ?? null;
+    return plans[0] ?? null;
   }, [plans]);
+
+  const createPlan = useCallback(
+    async (
+      input: Omit<CreateManualWorkoutPlanInput, "memberId"> & { memberId?: string }
+    ) => {
+      const targetMemberId = input.memberId ?? resolvedMemberId;
+      if (!targetMemberId) {
+        const msg = "memberId is required to create a workout plan.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      setMutating(true);
+      setError(null);
+      try {
+        const plan = await createWorkoutPlanService({
+          ...input,
+          memberId: targetMemberId,
+        });
+        await refetch();
+        return plan;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to create workout plan";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [refetch, resolvedMemberId]
+  );
 
   const generatePlan = useCallback(
     async (
@@ -274,6 +311,7 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     error,
     alertBanner,
     refetch,
+    createPlan,
     generatePlan,
     rebalance,
     toggleExercise,

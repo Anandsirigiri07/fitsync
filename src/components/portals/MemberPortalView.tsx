@@ -3,7 +3,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { StitchTopNav } from "@/components/StitchTopNav";
-import { useAuth, useSchedules, useSubscriptions, useWorkoutPlan } from "@/hooks";
+import { MemberIntakeCard } from "@/components/portals/MemberIntakeCard";
+import {
+  useAuth,
+  useMembers,
+  useSchedules,
+  useSubscriptions,
+  useTrainers,
+  useWorkoutPlan,
+} from "@/hooks";
 import { formatRupees, SUBSCRIPTION_PLANS } from "@/lib/subscriptions";
 
 const SLEEP_META: Record<
@@ -79,6 +87,15 @@ function formatSlotTime(iso: string): string {
 export function MemberPortalView() {
   const { user } = useAuth();
   const { currentTier, hasAiRebalance } = useSubscriptions();
+  const {
+    members: selfMembers,
+    loading: memberLoading,
+    mutating: memberMutating,
+    editMember,
+  } = useMembers();
+  const { trainers } = useTrainers();
+  const myProfile = selfMembers[0] ?? null;
+
   const {
     activePlan,
     stats,
@@ -255,6 +272,16 @@ export function MemberPortalView() {
       />
 
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto flex flex-col gap-6">
+        {/* 0. Member Self-Service Injury, Goal & Training Intake */}
+        <MemberIntakeCard
+          member={myProfile}
+          trainers={trainers}
+          loading={memberLoading}
+          saving={memberMutating}
+          hasActivePlan={Boolean(activePlan)}
+          onSaveIntake={editMember}
+        />
+
         {/* 1. Daily Readiness Check-In Card */}
         <section
           aria-label="Daily Readiness Check-In"
@@ -525,7 +552,9 @@ export function MemberPortalView() {
                 <p className="font-body text-body-md text-light-on-surface-variant">
                   {activePlan
                     ? `${activePlan.plan_title} · Tap each exercise as you finish.`
-                    : "Ask your trainer to generate an adaptive workout plan."}
+                    : myProfile
+                      ? `Waiting for ${myProfile.assigned_trainer_name ?? "your coach"} to publish a plan for "${myProfile.fitness_goal || "your goal"}" (Injuries: ${myProfile.injuries || "None"}).`
+                      : "Enter your injuries & goal above so your coach and Gemini AI can build your plan."}
                 </p>
               </div>
 
@@ -697,9 +726,16 @@ export function MemberPortalView() {
                   </label>
                 ))
               ) : (
-                <p className="text-light-on-surface-variant font-body text-body-md">
-                  No exercises loaded yet.
-                </p>
+                <div className="p-6 rounded-lg border border-dashed border-sage-green/50 bg-light-surface-container-low flex flex-col gap-2">
+                  <p className="font-title text-title-md text-light-on-surface">
+                    No published workout routine yet
+                  </p>
+                  <p className="text-light-on-surface-variant font-body text-body-md">
+                    {myProfile
+                      ? `Your profile is synced (${myProfile.fitness_goal || "General Fitness"} · Injuries: ${myProfile.injuries || "None"}). ${myProfile.assigned_trainer_name ?? "Your coach"} can now craft & publish your customized workout split in Trainer Studio.`
+                      : "Fill in your fitness goal and any injuries above to notify your trainer."}
+                  </p>
+                </div>
               )}
             </div>
           </section>

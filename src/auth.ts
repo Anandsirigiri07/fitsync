@@ -104,6 +104,17 @@ async function createMemberProfile(params: {
         SELECT 1 FROM subscriptions WHERE member_id = ${rows[0].id} AND status = 'active'
       )
     `;
+
+    // Auto-assign an initial coach so Google OAuth members appear in Trainer Studio immediately
+    await sql`
+      INSERT INTO trainer_assignments (member_id, trainer_id)
+      SELECT ${rows[0].id}, t.id
+      FROM profiles t
+      WHERE t.role = 'trainer'
+      ORDER BY t.created_at ASC, t.full_name ASC
+      LIMIT 1
+      ON CONFLICT (member_id, trainer_id) DO NOTHING
+    `;
   }
 
   return rows[0];

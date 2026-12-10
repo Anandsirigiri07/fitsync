@@ -36,6 +36,10 @@ export async function POST(request: NextRequest) {
         role,
         fitness_goal,
         injuries,
+        experience_level,
+        preferred_days,
+        health_notes,
+        intake_updated_at,
         password_hash,
         created_by_admin,
         subscription_tier,
@@ -47,6 +51,10 @@ export async function POST(request: NextRequest) {
         'member',
         ${input.fitness_goal},
         ${input.injuries},
+        ${input.experience_level ?? "Intermediate"},
+        ${input.preferred_days ?? 3},
+        ${input.health_notes ?? null},
+        NOW(),
         ${passwordHash},
         FALSE,
         'basic',
@@ -61,6 +69,10 @@ export async function POST(request: NextRequest) {
         certifications,
         fitness_goal,
         injuries,
+        experience_level,
+        preferred_days,
+        health_notes,
+        intake_updated_at,
         created_by_admin,
         subscription_tier,
         subscription_status,
@@ -72,6 +84,27 @@ export async function POST(request: NextRequest) {
       INSERT INTO subscriptions (member_id, plan_tier, status, monthly_amount, ai_credits_used)
       VALUES (${createdMemberId}, 'basic', 'active', 299, 0)
     `;
+
+    // Auto-assign the best matching coach so the new member enters a Trainer Studio queue right away
+    const hasInjury =
+      Boolean(input.injuries) && input.injuries.trim().toLowerCase() !== "none";
+    const trainers = (await sql`
+      SELECT id, specialty
+      FROM profiles
+      WHERE role = 'trainer'
+      ORDER BY created_at ASC, full_name ASC
+    `) as Array<{ id: string; specialty: string | null }>;
+    if (trainers.length > 0) {
+      const assigned = hasInjury
+        ? trainers.find((t) => /(mobility|rehab)/i.test(t.specialty ?? "")) ??
+          trainers[0]
+        : trainers[0];
+      await sql`
+        INSERT INTO trainer_assignments (member_id, trainer_id)
+        VALUES (${createdMemberId}, ${assigned.id})
+        ON CONFLICT (member_id, trainer_id) DO NOTHING
+      `;
+    }
 
     return created({ member: rows[0] });
   } catch (error) {

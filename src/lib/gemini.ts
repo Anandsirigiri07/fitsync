@@ -155,6 +155,7 @@ export interface GeneratePlanParams {
   injuries: string;
   fitnessLevel: string;
   daysPerWeek: number;
+  healthNotes?: string;
   planTitle?: string;
 }
 
@@ -179,6 +180,7 @@ export async function generateAdaptiveWorkoutPlan(
     `Fitness Goal: ${params.fitnessGoal}`,
     `Fitness Level: ${params.fitnessLevel}`,
     `Reported Injuries / Contraindications: ${params.injuries || "None"}`,
+    params.healthNotes ? `Additional Member Health Notes & Constraints: ${params.healthNotes}` : "",
     params.planTitle ? `Preferred Plan Title: ${params.planTitle}` : "",
     `Return exactly ${params.daysPerWeek} distinct training day objects in the routines array.`,
   ]

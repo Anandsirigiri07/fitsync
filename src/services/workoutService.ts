@@ -1,5 +1,6 @@
 import { apiRequest } from "@/services/apiClient";
 import type {
+  CreateManualWorkoutPlanInput,
   GenerateWorkoutPlanInput,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
@@ -21,6 +22,16 @@ export async function fetchWorkoutPlans(params?: {
     `/api/workouts${qs ? `?${qs}` : ""}`
   );
   return data.plans;
+}
+
+export async function createWorkoutPlan(
+  input: CreateManualWorkoutPlanInput
+): Promise<WorkoutPlan> {
+  const data = await apiRequest<{ plan: WorkoutPlan }>("/api/workouts", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return data.plan;
 }
 
 export async function updateWorkoutPlan(

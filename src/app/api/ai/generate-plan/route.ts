@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     if (!member || member.role !== "member") {
       return notFound("Target member profile not found.");
     }
-    if (!trainer || trainer.role !== "trainer") {
+    if (!trainer || (trainer.role !== "trainer" && trainer.role !== "admin")) {
       return notFound("Trainer profile not found.");
     }
 
@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
       injuries: input.injuries || member.injuries || "None",
       fitnessLevel: input.fitnessLevel,
       daysPerWeek: input.daysPerWeek,
+      healthNotes: input.healthNotes ?? member.health_notes ?? undefined,
       planTitle: input.planTitle,
     });
 

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     const memberId =
       caller.role === "member" ? caller.id : requestedMemberId;
 
-    const stats = await getWorkoutStats(memberId);
+    const stats = await getWorkoutStats(memberId, caller.role === "member");
     return ok(stats);
   } catch (error) {
     return handleApiError(error);

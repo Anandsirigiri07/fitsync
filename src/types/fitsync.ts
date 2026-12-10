@@ -46,6 +46,10 @@ export interface Profile {
   certifications: string | null;
   fitness_goal: string | null;
   injuries: string | null;
+  experience_level?: FitnessLevel;
+  preferred_days?: number;
+  health_notes?: string | null;
+  intake_updated_at?: string | null;
   created_by_admin?: boolean;
   subscription_tier?: SubscriptionTier;
   subscription_status?: SubscriptionStatus;
@@ -67,6 +71,9 @@ export interface RegisterMemberInput {
   password: string;
   fitness_goal?: string;
   injuries?: string;
+  experience_level?: FitnessLevel;
+  preferred_days?: number;
+  health_notes?: string;
 }
 
 export interface AdminCreateTrainerInput {
@@ -204,6 +211,11 @@ export interface UpdateMemberInput {
   email?: string;
   fitness_goal?: string;
   injuries?: string;
+  experience_level?: FitnessLevel;
+  preferred_days?: number;
+  health_notes?: string | null;
+  preferred_trainer_id?: string;
+  notify_trainer?: boolean;
 }
 
 export interface CreateTrainerInput {
@@ -236,7 +248,17 @@ export interface GenerateWorkoutPlanInput {
   injuries: string;
   fitnessLevel: FitnessLevel | string;
   daysPerWeek: number;
+  healthNotes?: string;
   planTitle?: string;
+  status?: WorkoutPlanStatus;
+}
+
+export interface CreateManualWorkoutPlanInput {
+  memberId: string;
+  trainerId: string;
+  planTitle?: string;
+  weekNumber?: number;
+  routines: WorkoutRoutineDay[];
   status?: WorkoutPlanStatus;
 }
 

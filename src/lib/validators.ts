@@ -15,8 +15,13 @@ export const updateMemberSchema = z.object({
   id: uuidSchema,
   full_name: z.string().trim().min(2).optional(),
   email: z.string().trim().email().optional(),
-  fitness_goal: z.string().trim().optional(),
-  injuries: z.string().trim().optional(),
+  fitness_goal: z.string().trim().min(1).optional(),
+  injuries: z.string().trim().min(1).optional(),
+  experience_level: z.enum(["Beginner", "Intermediate", "Advanced"]).optional(),
+  preferred_days: z.coerce.number().int().min(1).max(7).optional(),
+  health_notes: z.string().trim().max(1000).nullable().optional(),
+  preferred_trainer_id: uuidSchema.optional(),
+  notify_trainer: z.boolean().optional(),
 });
 
 export const createTrainerSchema = z.object({
@@ -48,6 +53,9 @@ export const registerMemberSchema = z.object({
     .min(6, "Password must be at least 6 characters"),
   fitness_goal: z.string().trim().optional().default("General Fitness"),
   injuries: z.string().trim().optional().default("None"),
+  experience_level: z.enum(["Beginner", "Intermediate", "Advanced"]).optional().default("Intermediate"),
+  preferred_days: z.coerce.number().int().min(1).max(7).optional().default(3),
+  health_notes: z.string().trim().max(1000).optional(),
 });
 
 export const assignTrainerSchema = z.object({
@@ -99,6 +107,7 @@ export const generatePlanSchema = z.object({
   injuries: z.string().trim().default("None"),
   fitnessLevel: z.string().trim().min(2, "fitnessLevel is required"),
   daysPerWeek: z.coerce.number().int().min(1).max(7),
+  healthNotes: z.string().trim().max(1000).optional(),
   planTitle: z.string().trim().optional(),
   status: z.enum(["draft", "published"]).optional().default("draft"),
 });
@@ -147,4 +156,13 @@ export const updateWorkoutPlanSchema = z.object({
   week_number: z.coerce.number().int().min(1).max(52).optional(),
   routines: z.array(workoutRoutineDaySchema).optional(),
   status: z.enum(["draft", "published"]).optional(),
+});
+
+export const createManualPlanSchema = z.object({
+  memberId: uuidSchema,
+  trainerId: uuidSchema,
+  planTitle: z.string().trim().min(2).optional(),
+  weekNumber: z.coerce.number().int().min(1).max(52).optional().default(1),
+  routines: z.array(workoutRoutineDaySchema).min(1),
+  status: z.enum(["draft", "published"]).optional().default("draft"),
 });

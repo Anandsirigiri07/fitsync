@@ -72,13 +72,13 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
   const sql = getSql();
   const rows = role
     ? await sql`
-        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, subscription_tier, subscription_status, subscription_updated_at, created_at
+        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, experience_level, preferred_days, health_notes, intake_updated_at, subscription_tier, subscription_status, subscription_updated_at, created_at
         FROM profiles
         WHERE role = ${role}
         ORDER BY created_at ASC, full_name ASC
       `
     : await sql`
-        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, subscription_tier, subscription_status, subscription_updated_at, created_at
+        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, experience_level, preferred_days, health_notes, intake_updated_at, subscription_tier, subscription_status, subscription_updated_at, created_at
         FROM profiles
         ORDER BY
           CASE role WHEN 'admin' THEN 1 WHEN 'trainer' THEN 2 ELSE 3 END,
@@ -92,7 +92,7 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
 export async function getProfileById(id: string): Promise<Profile | null> {
   const sql = getSql();
   const rows = (await sql`
-    SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, subscription_tier, subscription_status, subscription_updated_at, created_at
+    SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, experience_level, preferred_days, health_notes, intake_updated_at, subscription_tier, subscription_status, subscription_updated_at, created_at
     FROM profiles
     WHERE id = ${id}
     LIMIT 1
@@ -112,6 +112,10 @@ export async function listMembers(): Promise<MemberWithTrainer[]> {
       m.certifications,
       m.fitness_goal,
       m.injuries,
+      m.experience_level,
+      m.preferred_days,
+      m.health_notes,
+      m.intake_updated_at,
       m.subscription_tier,
       m.subscription_status,
       m.subscription_updated_at,
@@ -151,6 +155,10 @@ export async function getMemberWithTrainerById(
       m.certifications,
       m.fitness_goal,
       m.injuries,
+      m.experience_level,
+      m.preferred_days,
+      m.health_notes,
+      m.intake_updated_at,
       m.subscription_tier,
       m.subscription_status,
       m.subscription_updated_at,
@@ -242,15 +250,69 @@ export async function updateMember(
     throw new HttpError(404, "Member not found.");
   }
 
+  const nextInjuries = input.injuries ?? existing.injuries;
+  const nextGoal = input.fitness_goal ?? existing.fitness_goal;
+  const nextLevel =
+    input.experience_level ?? existing.experience_level ?? "Intermediate";
+  const nextDays = input.preferred_days ?? existing.preferred_days ?? 3;
+  const nextHealthNotes =
+    input.health_notes !== undefined
+      ? input.health_notes
+      : existing.health_notes ?? null;
+
+  const intakeChanged =
+    Boolean(input.notify_trainer) ||
+    input.injuries !== undefined ||
+    input.fitness_goal !== undefined ||
+    input.experience_level !== undefined ||
+    input.preferred_days !== undefined ||
+    input.health_notes !== undefined;
+
   await sql`
     UPDATE profiles
     SET
       full_name = ${input.full_name ?? existing.full_name},
       email = ${(input.email ?? existing.email ?? "").toLowerCase() || null},
-      fitness_goal = ${input.fitness_goal ?? existing.fitness_goal},
-      injuries = ${input.injuries ?? existing.injuries}
+      fitness_goal = ${nextGoal},
+      injuries = ${nextInjuries},
+      experience_level = ${nextLevel},
+      preferred_days = ${nextDays},
+      health_notes = ${nextHealthNotes},
+      intake_updated_at = ${
+        intakeChanged ? new Date().toISOString() : existing.intake_updated_at ?? null
+      }
     WHERE id = ${input.id} AND role = 'member'
   `;
+
+  if (input.preferred_trainer_id) {
+    await assignTrainerToMember({
+      member_id: input.id,
+      trainer_id: input.preferred_trainer_id,
+      replace_existing: true,
+    });
+  } else if (!existing.assigned_trainer_id) {
+    const hasInjury =
+      Boolean(nextInjuries) && nextInjuries!.trim().toLowerCase() !== "none";
+    const trainerRows = (await sql`
+      SELECT id, specialty
+      FROM profiles
+      WHERE role = 'trainer'
+      ORDER BY created_at ASC, full_name ASC
+    `) as Array<{ id: string; specialty: string | null }>;
+
+    if (trainerRows.length > 0) {
+      const matched = hasInjury
+        ? trainerRows.find((t) =>
+            /(mobility|rehab)/i.test(t.specialty ?? "")
+          ) ?? trainerRows[0]
+        : trainerRows[0];
+      await assignTrainerToMember({
+        member_id: input.id,
+        trainer_id: matched.id,
+        replace_existing: false,
+      });
+    }
+  }
 
   const updated = await getMemberWithTrainerById(input.id);
   if (!updated) {
@@ -759,6 +821,7 @@ export async function cancelBookingTransactional(params: {
 export async function listWorkoutPlans(params?: {
   memberId?: string;
   trainerId?: string;
+  publishedOnly?: boolean;
 }): Promise<WorkoutPlan[]> {
   const sql = getSql();
 
@@ -797,14 +860,19 @@ export async function listWorkoutPlans(params?: {
           ORDER BY wp.updated_at DESC
         `;
 
-  return (rows as Array<Record<string, unknown>>).map(mapWorkoutPlanRow);
+  const mapped = (rows as Array<Record<string, unknown>>).map(mapWorkoutPlanRow);
+  return params?.publishedOnly
+    ? mapped.filter((p) => p.status === "published")
+    : mapped;
 }
 
 export async function getActiveWorkoutPlanForMember(
-  memberId: string
+  memberId: string,
+  publishedOnly = false
 ): Promise<WorkoutPlan | null> {
-  const plans = await listWorkoutPlans({ memberId });
+  const plans = await listWorkoutPlans({ memberId, publishedOnly });
   if (plans.length === 0) return null;
+  if (publishedOnly) return plans[0] ?? null;
   return plans.find((p) => p.status === "published") ?? plans[0];
 }
 
@@ -1003,10 +1071,15 @@ export async function insertReadinessLog(params: {
   return rows[0];
 }
 
-export async function getWorkoutStats(memberId?: string): Promise<WorkoutStats> {
+export async function getWorkoutStats(
+  memberId?: string,
+  publishedOnly = false
+): Promise<WorkoutStats> {
   const sql = getSql();
 
-  const plan = memberId ? await getActiveWorkoutPlanForMember(memberId) : null;
+  const plan = memberId
+    ? await getActiveWorkoutPlanForMember(memberId, publishedOnly)
+    : null;
   const routines = plan?.routines ?? [];
 
   let totalExercises = 0;
