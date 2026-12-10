@@ -1,0 +1,1071 @@
+import { getSql, withTransaction } from "@/lib/db";
+import { HttpError } from "@/lib/http";
+import type {
+  AssignTrainerInput,
+  Booking,
+  BookSessionResult,
+  CancelBookingResult,
+  CreateMemberInput,
+  CreateScheduleInput,
+  CreateTrainerInput,
+  MemberWithTrainer,
+  Profile,
+  ReadinessLog,
+  ScheduleBookingDetail,
+  ScheduleWithDetails,
+  TrainerAssignment,
+  TrainerWithStats,
+  UpdateMemberInput,
+  UpdateWorkoutPlanInput,
+  UserRole,
+  WorkoutPlan,
+  WorkoutPlanStatus,
+  WorkoutRoutineDay,
+  WorkoutStats,
+} from "@/types/fitsync";
+
+function formatConflictWindow(startIso: string | Date, endIso: string | Date): string {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  return `${start.toISOString().slice(0, 16).replace("T", " ")}–${end
+    .toISOString()
+    .slice(11, 16)} UTC`;
+}
+
+function normalizeRoutines(raw: unknown): WorkoutRoutineDay[] {
+  if (Array.isArray(raw)) return raw as WorkoutRoutineDay[];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as WorkoutRoutineDay[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function mapWorkoutPlanRow(row: Record<string, unknown>): WorkoutPlan {
+  return {
+    id: String(row.id),
+    member_id: String(row.member_id),
+    trainer_id: String(row.trainer_id),
+    plan_title: String(row.plan_title),
+    week_number: Number(row.week_number ?? 1),
+    routines: normalizeRoutines(row.routines),
+    status: (row.status as WorkoutPlanStatus) ?? "published",
+    updated_at: new Date(String(row.updated_at)).toISOString(),
+    member_name: row.member_name ? String(row.member_name) : undefined,
+    trainer_name: row.trainer_name ? String(row.trainer_name) : undefined,
+  };
+}
+
+export async function listProfiles(role?: UserRole): Promise<Profile[]> {
+  const sql = getSql();
+  const rows = role
+    ? await sql`
+        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, created_at
+        FROM profiles
+        WHERE role = ${role}
+        ORDER BY created_at ASC, full_name ASC
+      `
+    : await sql`
+        SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, created_at
+        FROM profiles
+        ORDER BY
+          CASE role WHEN 'admin' THEN 1 WHEN 'trainer' THEN 2 ELSE 3 END,
+          created_at ASC,
+          full_name ASC
+      `;
+
+  return rows as Profile[];
+}
+
+export async function getProfileById(id: string): Promise<Profile | null> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT id, full_name, email, role, specialty, certifications, fitness_goal, injuries, created_at
+    FROM profiles
+    WHERE id = ${id}
+    LIMIT 1
+  `) as Profile[];
+  return rows[0] ?? null;
+}
+
+export async function listMembers(): Promise<MemberWithTrainer[]> {
+  const sql = getSql();
+  const rows = await sql`
+    SELECT
+      m.id,
+      m.full_name,
+      m.email,
+      m.role,
+      m.specialty,
+      m.certifications,
+      m.fitness_goal,
+      m.injuries,
+      m.created_at,
+      assigned.trainer_id AS assigned_trainer_id,
+      assigned.trainer_name AS assigned_trainer_name,
+      assigned.trainer_specialty AS assigned_trainer_specialty
+    FROM profiles m
+    LEFT JOIN LATERAL (
+      SELECT
+        ta.trainer_id,
+        t.full_name AS trainer_name,
+        t.specialty AS trainer_specialty
+      FROM trainer_assignments ta
+      JOIN profiles t ON t.id = ta.trainer_id
+      WHERE ta.member_id = m.id
+      ORDER BY ta.assigned_at DESC
+      LIMIT 1
+    ) assigned ON TRUE
+    WHERE m.role = 'member'
+    ORDER BY m.created_at ASC, m.full_name ASC
+  `;
+  return rows as MemberWithTrainer[];
+}
+
+export async function getMemberWithTrainerById(
+  memberId: string
+): Promise<MemberWithTrainer | null> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT
+      m.id,
+      m.full_name,
+      m.email,
+      m.role,
+      m.specialty,
+      m.certifications,
+      m.fitness_goal,
+      m.injuries,
+      m.created_at,
+      assigned.trainer_id AS assigned_trainer_id,
+      assigned.trainer_name AS assigned_trainer_name,
+      assigned.trainer_specialty AS assigned_trainer_specialty
+    FROM profiles m
+    LEFT JOIN LATERAL (
+      SELECT
+        ta.trainer_id,
+        t.full_name AS trainer_name,
+        t.specialty AS trainer_specialty
+      FROM trainer_assignments ta
+      JOIN profiles t ON t.id = ta.trainer_id
+      WHERE ta.member_id = m.id
+      ORDER BY ta.assigned_at DESC
+      LIMIT 1
+    ) assigned ON TRUE
+    WHERE m.id = ${memberId} AND m.role = 'member'
+    LIMIT 1
+  `) as MemberWithTrainer[];
+
+  return rows[0] ?? null;
+}
+
+export async function createMember(
+  input: CreateMemberInput
+): Promise<MemberWithTrainer> {
+  const memberId = await withTransaction(async (client) => {
+    if (input.trainer_id) {
+      const trainerCheck = await client.query(
+        `SELECT id FROM profiles WHERE id = $1 AND role = 'trainer'`,
+        [input.trainer_id]
+      );
+      if (trainerCheck.rowCount === 0) {
+        throw new HttpError(404, "Assigned trainer profile not found.");
+      }
+    }
+
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO profiles (full_name, email, role, fitness_goal, injuries)
+       VALUES ($1, $2, 'member', $3, $4)
+       RETURNING id`,
+      [
+        input.full_name,
+        input.email.toLowerCase(),
+        input.fitness_goal ?? "General Fitness",
+        input.injuries ?? "None",
+      ]
+    );
+    const newId = inserted.rows[0].id;
+
+    if (input.trainer_id) {
+      await client.query(
+        `INSERT INTO trainer_assignments (member_id, trainer_id)
+         VALUES ($1, $2)
+         ON CONFLICT (member_id, trainer_id) DO NOTHING`,
+        [newId, input.trainer_id]
+      );
+    }
+
+    return newId;
+  });
+
+  const member = await getMemberWithTrainerById(memberId);
+  if (!member) {
+    throw new HttpError(500, "Failed to retrieve created member.");
+  }
+  return member;
+}
+
+export async function updateMember(
+  input: UpdateMemberInput
+): Promise<MemberWithTrainer> {
+  const sql = getSql();
+  const existing = await getMemberWithTrainerById(input.id);
+  if (!existing) {
+    throw new HttpError(404, "Member not found.");
+  }
+
+  await sql`
+    UPDATE profiles
+    SET
+      full_name = ${input.full_name ?? existing.full_name},
+      email = ${(input.email ?? existing.email ?? "").toLowerCase() || null},
+      fitness_goal = ${input.fitness_goal ?? existing.fitness_goal},
+      injuries = ${input.injuries ?? existing.injuries}
+    WHERE id = ${input.id} AND role = 'member'
+  `;
+
+  const updated = await getMemberWithTrainerById(input.id);
+  if (!updated) {
+    throw new HttpError(404, "Member not found after update.");
+  }
+  return updated;
+}
+
+export async function deleteMember(memberId: string): Promise<boolean> {
+  const sql = getSql();
+  const rows = await sql`
+    DELETE FROM profiles
+    WHERE id = ${memberId} AND role = 'member'
+    RETURNING id
+  `;
+  return rows.length > 0;
+}
+
+export async function listTrainers(): Promise<TrainerWithStats[]> {
+  const sql = getSql();
+  const rows = await sql`
+    SELECT
+      t.id,
+      t.full_name,
+      t.email,
+      t.role,
+      t.specialty,
+      t.certifications,
+      t.fitness_goal,
+      t.injuries,
+      t.created_at,
+      COALESCE(mc.member_count, 0)::int AS assigned_member_count,
+      COALESCE(sc.session_count, 0)::int AS upcoming_session_count
+    FROM profiles t
+    LEFT JOIN (
+      SELECT trainer_id, COUNT(DISTINCT member_id) AS member_count
+      FROM trainer_assignments
+      GROUP BY trainer_id
+    ) mc ON mc.trainer_id = t.id
+    LEFT JOIN (
+      SELECT trainer_id, COUNT(*) AS session_count
+      FROM schedules
+      WHERE end_time >= NOW()
+      GROUP BY trainer_id
+    ) sc ON sc.trainer_id = t.id
+    WHERE t.role = 'trainer'
+    ORDER BY t.created_at ASC, t.full_name ASC
+  `;
+
+  return rows as TrainerWithStats[];
+}
+
+export async function createTrainer(
+  input: CreateTrainerInput
+): Promise<TrainerWithStats> {
+  const sql = getSql();
+  const rows = (await sql`
+    INSERT INTO profiles (full_name, email, role, specialty, certifications)
+    VALUES (
+      ${input.full_name},
+      ${input.email.toLowerCase()},
+      'trainer',
+      ${input.specialty},
+      ${input.certifications ?? ""}
+    )
+    RETURNING
+      id,
+      full_name,
+      email,
+      role,
+      specialty,
+      certifications,
+      fitness_goal,
+      injuries,
+      created_at
+  `) as Profile[];
+
+  return {
+    ...rows[0],
+    assigned_member_count: 0,
+    upcoming_session_count: 0,
+  };
+}
+
+export async function assignTrainerToMember(
+  input: AssignTrainerInput
+): Promise<TrainerAssignment> {
+  return withTransaction(async (client) => {
+    const memberCheck = await client.query(
+      `SELECT id FROM profiles WHERE id = $1 AND role = 'member'`,
+      [input.member_id]
+    );
+    if (memberCheck.rowCount === 0) {
+      throw new HttpError(404, "Member profile not found.");
+    }
+
+    const trainerCheck = await client.query(
+      `SELECT id FROM profiles WHERE id = $1 AND role = 'trainer'`,
+      [input.trainer_id]
+    );
+    if (trainerCheck.rowCount === 0) {
+      throw new HttpError(404, "Trainer profile not found.");
+    }
+
+    if (input.replace_existing !== false) {
+      await client.query(
+        `DELETE FROM trainer_assignments WHERE member_id = $1 AND trainer_id <> $2`,
+        [input.member_id, input.trainer_id]
+      );
+    }
+
+    const result = await client.query<TrainerAssignment>(
+      `INSERT INTO trainer_assignments (member_id, trainer_id)
+       VALUES ($1, $2)
+       ON CONFLICT (member_id, trainer_id) DO UPDATE SET assigned_at = NOW()
+       RETURNING id, member_id, trainer_id, assigned_at`,
+      [input.member_id, input.trainer_id]
+    );
+
+    return result.rows[0];
+  });
+}
+
+export async function listSchedules(params: {
+  memberId?: string;
+  trainerId?: string;
+  includeBookings?: boolean;
+}): Promise<ScheduleWithDetails[]> {
+  const sql = getSql();
+
+  const scheduleRows = (params.trainerId
+    ? await sql`
+        SELECT
+          s.id,
+          s.trainer_id,
+          s.title,
+          s.category,
+          s.zone,
+          s.start_time,
+          s.end_time,
+          s.max_capacity,
+          t.full_name AS trainer_name,
+          t.specialty AS trainer_specialty,
+          COUNT(b.id) FILTER (WHERE b.status = 'booked')::int AS booked_count,
+          COUNT(b.id) FILTER (WHERE b.status = 'waitlisted')::int AS waitlisted_count
+        FROM schedules s
+        JOIN profiles t ON t.id = s.trainer_id
+        LEFT JOIN bookings b ON b.schedule_id = s.id
+        WHERE s.trainer_id = ${params.trainerId}
+        GROUP BY s.id, t.full_name, t.specialty
+        ORDER BY s.start_time ASC
+      `
+    : await sql`
+        SELECT
+          s.id,
+          s.trainer_id,
+          s.title,
+          s.category,
+          s.zone,
+          s.start_time,
+          s.end_time,
+          s.max_capacity,
+          t.full_name AS trainer_name,
+          t.specialty AS trainer_specialty,
+          COUNT(b.id) FILTER (WHERE b.status = 'booked')::int AS booked_count,
+          COUNT(b.id) FILTER (WHERE b.status = 'waitlisted')::int AS waitlisted_count
+        FROM schedules s
+        JOIN profiles t ON t.id = s.trainer_id
+        LEFT JOIN bookings b ON b.schedule_id = s.id
+        GROUP BY s.id, t.full_name, t.specialty
+        ORDER BY s.start_time ASC
+      `) as Array<Record<string, unknown>>;
+
+  if (scheduleRows.length === 0) {
+    return [];
+  }
+
+  const scheduleIds = scheduleRows.map((r) => String(r.id));
+  const bookingMap = new Map<string, ScheduleBookingDetail[]>();
+
+  if (params.includeBookings || params.memberId) {
+    const bookingRows = (await sql`
+      SELECT
+        b.id AS booking_id,
+        b.schedule_id,
+        b.member_id,
+        p.full_name AS member_name,
+        p.injuries AS member_injuries,
+        b.status,
+        b.created_at
+      FROM bookings b
+      JOIN profiles p ON p.id = b.member_id
+      WHERE b.schedule_id = ANY(${scheduleIds}::uuid[])
+        AND b.status IN ('booked', 'waitlisted')
+      ORDER BY
+        CASE b.status WHEN 'booked' THEN 1 ELSE 2 END,
+        b.created_at ASC
+    `) as Array<Record<string, unknown>>;
+
+    for (const row of bookingRows) {
+      const sid = String(row.schedule_id);
+      const list = bookingMap.get(sid) ?? [];
+      list.push({
+        booking_id: String(row.booking_id),
+        member_id: String(row.member_id),
+        member_name: String(row.member_name),
+        member_injuries: row.member_injuries ? String(row.member_injuries) : null,
+        status: row.status as ScheduleBookingDetail["status"],
+        created_at: new Date(String(row.created_at)).toISOString(),
+      });
+      bookingMap.set(sid, list);
+    }
+  }
+
+  return scheduleRows.map((row) => {
+    const id = String(row.id);
+    const maxCapacity = Number(row.max_capacity);
+    const bookedCount = Number(row.booked_count ?? 0);
+    const waitlistedCount = Number(row.waitlisted_count ?? 0);
+    const details = bookingMap.get(id) ?? [];
+    const myBooking = params.memberId
+      ? details.find((d) => d.member_id === params.memberId)
+      : undefined;
+
+    return {
+      id,
+      trainer_id: String(row.trainer_id),
+      title: String(row.title),
+      category: row.category as ScheduleWithDetails["category"],
+      zone: String(row.zone),
+      start_time: new Date(String(row.start_time)).toISOString(),
+      end_time: new Date(String(row.end_time)).toISOString(),
+      max_capacity: maxCapacity,
+      trainer_name: String(row.trainer_name),
+      trainer_specialty: row.trainer_specialty ? String(row.trainer_specialty) : null,
+      booked_count: bookedCount,
+      waitlisted_count: waitlistedCount,
+      spots_remaining: Math.max(0, maxCapacity - bookedCount),
+      is_full: bookedCount >= maxCapacity,
+      my_booking_status: myBooking?.status ?? null,
+      my_booking_id: myBooking?.booking_id ?? null,
+      ...(params.includeBookings ? { bookings: details } : {}),
+    };
+  });
+}
+
+export async function createScheduleWithConflictCheck(
+  input: CreateScheduleInput
+): Promise<ScheduleWithDetails> {
+  const createdId = await withTransaction(async (client) => {
+    const trainerRes = await client.query<{ full_name: string; specialty: string | null }>(
+      `SELECT full_name, specialty FROM profiles WHERE id = $1 AND role = 'trainer'`,
+      [input.trainer_id]
+    );
+    if (trainerRes.rowCount === 0) {
+      throw new HttpError(404, "Trainer profile not found.");
+    }
+    const trainerName = trainerRes.rows[0].full_name;
+
+    // Check overlapping schedules for the same trainer OR same zone
+    const conflictsRes = await client.query<{
+      id: string;
+      trainer_id: string;
+      title: string;
+      zone: string;
+      start_time: Date;
+      end_time: Date;
+      trainer_name: string;
+    }>(
+      `SELECT
+         s.id,
+         s.trainer_id,
+         s.title,
+         s.zone,
+         s.start_time,
+         s.end_time,
+         p.full_name AS trainer_name
+       FROM schedules s
+       JOIN profiles p ON p.id = s.trainer_id
+       WHERE (s.trainer_id = $1 OR LOWER(s.zone) = LOWER($2))
+         AND s.start_time < $4::timestamptz
+         AND s.end_time > $3::timestamptz
+       ORDER BY s.start_time ASC`,
+      [input.trainer_id, input.zone.trim(), input.start_time, input.end_time]
+    );
+
+    if (conflictsRes.rows.length > 0) {
+      const c = conflictsRes.rows[0];
+      const trainerConflict = c.trainer_id === input.trainer_id;
+      const zoneConflict = c.zone.toLowerCase() === input.zone.trim().toLowerCase();
+      const windowStr = formatConflictWindow(c.start_time, c.end_time);
+
+      let reason: string;
+      if (trainerConflict && zoneConflict) {
+        reason = `Schedule conflict: ${trainerName} and ${c.zone} are both already booked for "${c.title}" (${windowStr}).`;
+      } else if (trainerConflict) {
+        reason = `Trainer conflict: ${trainerName} is already coaching "${c.title}" in ${c.zone} during ${windowStr}.`;
+      } else {
+        reason = `Zone conflict: ${c.zone} is already reserved by ${c.trainer_name} for "${c.title}" (${windowStr}).`;
+      }
+
+      throw new HttpError(409, reason, "SCHEDULE_CONFLICT", {
+        conflicting_schedule_id: c.id,
+        conflicting_title: c.title,
+        trainer_conflict: trainerConflict,
+        zone_conflict: zoneConflict,
+      });
+    }
+
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO schedules (trainer_id, title, category, zone, start_time, end_time, max_capacity)
+       VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7)
+       RETURNING id`,
+      [
+        input.trainer_id,
+        input.title,
+        input.category,
+        input.zone.trim(),
+        input.start_time,
+        input.end_time,
+        input.max_capacity,
+      ]
+    );
+
+    return inserted.rows[0].id;
+  });
+
+  const all = await listSchedules({ includeBookings: true });
+  const created = all.find((s) => s.id === createdId);
+  if (!created) {
+    throw new HttpError(500, "Failed to retrieve created schedule.");
+  }
+  return created;
+}
+
+export async function bookSessionTransactional(
+  scheduleId: string,
+  memberId: string
+): Promise<BookSessionResult> {
+  return withTransaction(async (client) => {
+    const scheduleRes = await client.query<{
+      id: string;
+      title: string;
+      max_capacity: number;
+    }>(
+      `SELECT id, title, max_capacity
+       FROM schedules
+       WHERE id = $1
+       FOR UPDATE`,
+      [scheduleId]
+    );
+    if (scheduleRes.rowCount === 0) {
+      throw new HttpError(404, "Schedule slot not found.");
+    }
+    const schedule = scheduleRes.rows[0];
+
+    const memberRes = await client.query<{ full_name: string }>(
+      `SELECT full_name FROM profiles WHERE id = $1 AND role = 'member'`,
+      [memberId]
+    );
+    if (memberRes.rowCount === 0) {
+      throw new HttpError(404, "Member profile not found.");
+    }
+
+    const existingBookingRes = await client.query<{ status: string }>(
+      `SELECT status
+       FROM bookings
+       WHERE schedule_id = $1
+         AND member_id = $2
+         AND status IN ('booked', 'waitlisted')
+       LIMIT 1`,
+      [scheduleId, memberId]
+    );
+    if (existingBookingRes.rowCount && existingBookingRes.rowCount > 0) {
+      const currentStatus = existingBookingRes.rows[0].status;
+      throw new HttpError(
+        409,
+        `You are already ${currentStatus} for "${schedule.title}".`,
+        "ALREADY_BOOKED"
+      );
+    }
+
+    const countRes = await client.query<{ booked_count: number }>(
+      `SELECT COUNT(*)::int AS booked_count
+       FROM bookings
+       WHERE schedule_id = $1 AND status = 'booked'`,
+      [scheduleId]
+    );
+    const bookedCount = countRes.rows[0]?.booked_count ?? 0;
+
+    const status =
+      bookedCount < schedule.max_capacity ? "booked" : "waitlisted";
+
+    const insertRes = await client.query<Booking>(
+      `INSERT INTO bookings (schedule_id, member_id, status)
+       VALUES ($1, $2, $3)
+       RETURNING id, schedule_id, member_id, status, created_at`,
+      [scheduleId, memberId, status]
+    );
+
+    const booking = insertRes.rows[0];
+    const wasWaitlisted = status === "waitlisted";
+    const message = wasWaitlisted
+      ? `"${schedule.title}" is currently full (${bookedCount}/${schedule.max_capacity}). Added to waitlist.`
+      : `Spot confirmed for "${schedule.title}" (${bookedCount + 1}/${schedule.max_capacity} booked).`;
+
+    return {
+      booking,
+      was_waitlisted: wasWaitlisted,
+      message,
+    };
+  });
+}
+
+export async function cancelBookingTransactional(params: {
+  bookingId?: string;
+  scheduleId?: string;
+  memberId?: string;
+}): Promise<CancelBookingResult> {
+  return withTransaction(async (client) => {
+    const targetRes = params.bookingId
+      ? await client.query<Booking>(
+          `SELECT id, schedule_id, member_id, status, created_at
+           FROM bookings
+           WHERE id = $1 AND status IN ('booked', 'waitlisted')
+           FOR UPDATE`,
+          [params.bookingId]
+        )
+      : await client.query<Booking>(
+          `SELECT id, schedule_id, member_id, status, created_at
+           FROM bookings
+           WHERE schedule_id = $1
+             AND member_id = $2
+             AND status IN ('booked', 'waitlisted')
+           FOR UPDATE`,
+          [params.scheduleId, params.memberId]
+        );
+
+    if (targetRes.rowCount === 0) {
+      throw new HttpError(
+        404,
+        "Active booking not found or already cancelled."
+      );
+    }
+
+    const target = targetRes.rows[0];
+    const wasBooked = target.status === "booked";
+
+    // Lock the parent schedule row to serialize concurrent cancellations/promotions
+    await client.query(`SELECT id FROM schedules WHERE id = $1 FOR UPDATE`, [
+      target.schedule_id,
+    ]);
+
+    const cancelledRes = await client.query<Booking>(
+      `UPDATE bookings
+       SET status = 'cancelled'
+       WHERE id = $1
+       RETURNING id, schedule_id, member_id, status, created_at`,
+      [target.id]
+    );
+
+    let promotedBooking: Booking | null = null;
+    let promotedMemberName: string | null = null;
+
+    if (wasBooked) {
+      const waitlistRes = await client.query<
+        Booking & { member_name: string }
+      >(
+        `SELECT b.id, b.schedule_id, b.member_id, b.status, b.created_at, p.full_name AS member_name
+         FROM bookings b
+         JOIN profiles p ON p.id = b.member_id
+         WHERE b.schedule_id = $1 AND b.status = 'waitlisted'
+         ORDER BY b.created_at ASC
+         LIMIT 1
+         FOR UPDATE OF b`,
+        [target.schedule_id]
+      );
+
+      if (waitlistRes.rows.length > 0) {
+        const nextInLine = waitlistRes.rows[0];
+        const promotedRes = await client.query<Booking>(
+          `UPDATE bookings
+           SET status = 'booked'
+           WHERE id = $1
+           RETURNING id, schedule_id, member_id, status, created_at`,
+          [nextInLine.id]
+        );
+        promotedBooking = promotedRes.rows[0];
+        promotedMemberName = nextInLine.member_name;
+      }
+    }
+
+    const message = promotedBooking
+      ? `Booking cancelled. Promoted ${promotedMemberName} from the waitlist to booked.`
+      : "Booking cancelled successfully.";
+
+    return {
+      cancelled_booking: cancelledRes.rows[0],
+      promoted_booking: promotedBooking,
+      promoted_member_name: promotedMemberName,
+      message,
+    };
+  });
+}
+
+export async function listWorkoutPlans(params?: {
+  memberId?: string;
+  trainerId?: string;
+}): Promise<WorkoutPlan[]> {
+  const sql = getSql();
+
+  const rows = params?.memberId
+    ? await sql`
+        SELECT
+          wp.*,
+          m.full_name AS member_name,
+          t.full_name AS trainer_name
+        FROM workout_plans wp
+        JOIN profiles m ON m.id = wp.member_id
+        JOIN profiles t ON t.id = wp.trainer_id
+        WHERE wp.member_id = ${params.memberId}
+        ORDER BY wp.updated_at DESC
+      `
+    : params?.trainerId
+      ? await sql`
+          SELECT
+            wp.*,
+            m.full_name AS member_name,
+            t.full_name AS trainer_name
+          FROM workout_plans wp
+          JOIN profiles m ON m.id = wp.member_id
+          JOIN profiles t ON t.id = wp.trainer_id
+          WHERE wp.trainer_id = ${params.trainerId}
+          ORDER BY wp.updated_at DESC
+        `
+      : await sql`
+          SELECT
+            wp.*,
+            m.full_name AS member_name,
+            t.full_name AS trainer_name
+          FROM workout_plans wp
+          JOIN profiles m ON m.id = wp.member_id
+          JOIN profiles t ON t.id = wp.trainer_id
+          ORDER BY wp.updated_at DESC
+        `;
+
+  return (rows as Array<Record<string, unknown>>).map(mapWorkoutPlanRow);
+}
+
+export async function getActiveWorkoutPlanForMember(
+  memberId: string
+): Promise<WorkoutPlan | null> {
+  const plans = await listWorkoutPlans({ memberId });
+  if (plans.length === 0) return null;
+  return plans.find((p) => p.status === "published") ?? plans[0];
+}
+
+export async function saveGeneratedWorkoutPlan(params: {
+  memberId: string;
+  trainerId: string;
+  planTitle: string;
+  weekNumber?: number;
+  routines: WorkoutRoutineDay[];
+  status?: WorkoutPlanStatus;
+}): Promise<WorkoutPlan> {
+  const sql = getSql();
+  const weekNumber = params.weekNumber ?? 1;
+  const status = params.status ?? "draft";
+
+  // Upsert logic: if a plan for this (member_id, week_number) already exists, update it cleanly; otherwise insert
+  const existing = (await sql`
+    SELECT id FROM workout_plans
+    WHERE member_id = ${params.memberId} AND week_number = ${weekNumber}
+    ORDER BY updated_at DESC
+    LIMIT 1
+  `) as Array<{ id: string }>;
+
+  let planId: string;
+  if (existing.length > 0) {
+    const updated = (await sql`
+      UPDATE workout_plans
+      SET
+        trainer_id = ${params.trainerId},
+        plan_title = ${params.planTitle},
+        routines = ${JSON.stringify(params.routines)}::jsonb,
+        status = ${status},
+        updated_at = NOW()
+      WHERE id = ${existing[0].id}
+      RETURNING id
+    `) as Array<{ id: string }>;
+    planId = updated[0].id;
+  } else {
+    const inserted = (await sql`
+      INSERT INTO workout_plans (member_id, trainer_id, plan_title, week_number, routines, status)
+      VALUES (
+        ${params.memberId},
+        ${params.trainerId},
+        ${params.planTitle},
+        ${weekNumber},
+        ${JSON.stringify(params.routines)}::jsonb,
+        ${status}
+      )
+      RETURNING id
+    `) as Array<{ id: string }>;
+    planId = inserted[0].id;
+  }
+
+  const rows = (await sql`
+    SELECT wp.*, m.full_name AS member_name, t.full_name AS trainer_name
+    FROM workout_plans wp
+    JOIN profiles m ON m.id = wp.member_id
+    JOIN profiles t ON t.id = wp.trainer_id
+    WHERE wp.id = ${planId}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  return mapWorkoutPlanRow(rows[0]);
+}
+
+export async function updateWorkoutPlan(
+  input: UpdateWorkoutPlanInput
+): Promise<WorkoutPlan> {
+  const sql = getSql();
+  const existingRows = (await sql`
+    SELECT * FROM workout_plans WHERE id = ${input.planId} LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  if (existingRows.length === 0) {
+    throw new HttpError(404, "Workout plan not found.");
+  }
+
+  const current = mapWorkoutPlanRow(existingRows[0]);
+
+  await sql`
+    UPDATE workout_plans
+    SET
+      plan_title = ${input.plan_title ?? current.plan_title},
+      week_number = ${input.week_number ?? current.week_number},
+      routines = ${JSON.stringify(input.routines ?? current.routines)}::jsonb,
+      status = ${input.status ?? current.status},
+      updated_at = NOW()
+    WHERE id = ${input.planId}
+  `;
+
+  const updatedRows = (await sql`
+    SELECT wp.*, m.full_name AS member_name, t.full_name AS trainer_name
+    FROM workout_plans wp
+    JOIN profiles m ON m.id = wp.member_id
+    JOIN profiles t ON t.id = wp.trainer_id
+    WHERE wp.id = ${input.planId}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  return mapWorkoutPlanRow(updatedRows[0]);
+}
+
+export async function toggleExerciseCompletion(params: {
+  planId: string;
+  day: string;
+  exerciseId: string;
+  completed?: boolean;
+}): Promise<WorkoutPlan> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT * FROM workout_plans WHERE id = ${params.planId} LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  if (rows.length === 0) {
+    throw new HttpError(404, "Workout plan not found.");
+  }
+
+  const plan = mapWorkoutPlanRow(rows[0]);
+  let foundDay = false;
+  let foundExercise = false;
+
+  const updatedRoutines = plan.routines.map((routine) => {
+    if (routine.day.toLowerCase() !== params.day.toLowerCase()) {
+      return routine;
+    }
+    foundDay = true;
+    return {
+      ...routine,
+      exercises: routine.exercises.map((exercise) => {
+        if (exercise.id !== params.exerciseId) {
+          return exercise;
+        }
+        foundExercise = true;
+        return {
+          ...exercise,
+          completed:
+            typeof params.completed === "boolean"
+              ? params.completed
+              : !exercise.completed,
+        };
+      }),
+    };
+  });
+
+  if (!foundDay) {
+    throw new HttpError(404, `Workout day "${params.day}" not found in plan.`);
+  }
+  if (!foundExercise) {
+    throw new HttpError(
+      404,
+      `Exercise "${params.exerciseId}" not found under "${params.day}".`
+    );
+  }
+
+  return updateWorkoutPlan({
+    planId: params.planId,
+    routines: updatedRoutines,
+  });
+}
+
+export async function insertReadinessLog(params: {
+  memberId: string;
+  sleepScore: number;
+  sorenessScore: number;
+  trainerNotified: boolean;
+  aiAdjustmentNote: string;
+}): Promise<ReadinessLog> {
+  const sql = getSql();
+  const rows = (await sql`
+    INSERT INTO readiness_logs (
+      member_id,
+      log_date,
+      sleep_score,
+      soreness_score,
+      trainer_notified,
+      ai_adjustment_note
+    )
+    VALUES (
+      ${params.memberId},
+      CURRENT_DATE,
+      ${params.sleepScore},
+      ${params.sorenessScore},
+      ${params.trainerNotified},
+      ${params.aiAdjustmentNote}
+    )
+    RETURNING
+      id,
+      member_id,
+      log_date::text AS log_date,
+      sleep_score,
+      soreness_score,
+      trainer_notified,
+      ai_adjustment_note
+  `) as ReadinessLog[];
+
+  return rows[0];
+}
+
+export async function getWorkoutStats(memberId?: string): Promise<WorkoutStats> {
+  const sql = getSql();
+
+  const plan = memberId ? await getActiveWorkoutPlanForMember(memberId) : null;
+  const routines = plan?.routines ?? [];
+
+  let totalExercises = 0;
+  let completedExercises = 0;
+  let recoveryAdjustedDays = 0;
+
+  const dayBreakdown = routines.map((dayObj) => {
+    const total = dayObj.exercises.length;
+    const completed = dayObj.exercises.filter((e) => e.completed).length;
+    totalExercises += total;
+    completedExercises += completed;
+    if (dayObj.is_recovery_adjusted) {
+      recoveryAdjustedDays += 1;
+    }
+    return {
+      day: dayObj.day,
+      focus: dayObj.focus,
+      is_recovery_adjusted: dayObj.is_recovery_adjusted,
+      total,
+      completed,
+      adherence_percentage:
+        total > 0 ? Math.round((completed / total) * 100) : 0,
+    };
+  });
+
+  const adherencePercentage =
+    totalExercises > 0
+      ? Math.round((completedExercises / totalExercises) * 100)
+      : 0;
+
+  const weeklyReadinessRows = (memberId
+    ? await sql`
+        SELECT
+          id,
+          log_date::text AS log_date,
+          sleep_score,
+          soreness_score,
+          trainer_notified,
+          ai_adjustment_note
+        FROM readiness_logs
+        WHERE member_id = ${memberId}
+        ORDER BY log_date ASC, id ASC
+        LIMIT 14
+      `
+    : await sql`
+        SELECT
+          id,
+          log_date::text AS log_date,
+          sleep_score,
+          soreness_score,
+          trainer_notified,
+          ai_adjustment_note
+        FROM readiness_logs
+        ORDER BY log_date DESC, id DESC
+        LIMIT 14
+      `) as WorkoutStats["weekly_readiness"];
+
+  const trainerAlertRows = (await sql`
+    SELECT
+      r.id AS log_id,
+      r.member_id,
+      p.full_name AS member_name,
+      r.log_date::text AS log_date,
+      r.sleep_score,
+      r.soreness_score,
+      r.ai_adjustment_note
+    FROM readiness_logs r
+    JOIN profiles p ON p.id = r.member_id
+    WHERE r.trainer_notified = TRUE
+    ORDER BY r.log_date DESC, r.id DESC
+    LIMIT 20
+  `) as WorkoutStats["trainer_alerts"];
+
+  return {
+    member_id: memberId ?? "",
+    plan_id: plan?.id ?? null,
+    plan_title: plan?.plan_title ?? null,
+    total_exercises: totalExercises,
+    completed_exercises: completedExercises,
+    adherence_percentage: adherencePercentage,
+    recovery_adjusted_days: recoveryAdjustedDays,
+    day_breakdown: dayBreakdown,
+    weekly_readiness: weeklyReadinessRows,
+    trainer_alerts: trainerAlertRows,
+  };
+}

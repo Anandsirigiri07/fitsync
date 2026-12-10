@@ -1,0 +1,451 @@
+import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import { neon } from "@neondatabase/serverless";
+import type { WorkoutRoutineDay } from "../src/types/fitsync";
+
+const SEED_IDS = {
+  ADMIN_ANAND: "11111111-1111-4111-8111-111111111101",
+  TRAINER_PRIYA: "11111111-1111-4111-8111-111111111102",
+  TRAINER_VIKRAM: "11111111-1111-4111-8111-111111111103",
+  MEMBER_RAHUL: "11111111-1111-4111-8111-111111111104",
+  MEMBER_SNEHA: "11111111-1111-4111-8111-111111111105",
+  MEMBER_ARJUN: "11111111-1111-4111-8111-111111111106",
+  SCHEDULE_HIIT: "33333333-3333-4333-8333-333333333301",
+  SCHEDULE_MOBILITY: "33333333-3333-4333-8333-333333333302",
+  SCHEDULE_STRENGTH: "33333333-3333-4333-8333-333333333303",
+  SCHEDULE_REHAB_1ON1: "33333333-3333-4333-8333-333333333304",
+  PLAN_RAHUL: "44444444-4444-4444-8444-444444444401",
+} as const;
+
+function splitSqlStatements(schemaSql: string): string[] {
+  const withoutComments = schemaSql
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith("--"))
+    .join("\n");
+
+  return withoutComments
+    .split(";")
+    .map((stmt) => stmt.trim())
+    .filter((stmt) => stmt.length > 0);
+}
+
+function futureIso(daysOffset: number, hourUtc: number, durationHours = 1): {
+  start: string;
+  end: string;
+} {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + daysOffset);
+  start.setUTCHours(hourUtc, 0, 0, 0);
+
+  const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
+  return {
+    start: start.toISOString(),
+    end: end.toISOString(),
+  };
+}
+
+function pastDateString(daysAgo: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
+}
+
+async function seed() {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    console.error(
+      "ERROR: DATABASE_URL is missing in .env. Paste your Neon Postgres connection string into .env and try again."
+    );
+    process.exit(1);
+  }
+
+  const sql = neon(databaseUrl);
+
+  console.log("1/5 Applying db/schema.sql to Neon Postgres...");
+  const schemaPath = path.resolve(process.cwd(), "db", "schema.sql");
+  const schemaContent = fs.readFileSync(schemaPath, "utf8");
+  const statements = splitSqlStatements(schemaContent);
+
+  for (const stmt of statements) {
+    await sql.query(stmt);
+  }
+
+  console.log("2/5 Upserting demo profiles (1 Admin, 2 Trainers, 3 Members)...");
+  const profilesData = [
+    {
+      id: SEED_IDS.ADMIN_ANAND,
+      full_name: "Anand Kumar",
+      email: "anand.kumar@fitsync.ai",
+      role: "admin",
+      specialty: null,
+      certifications: "ACE Fitness Facility Director",
+      fitness_goal: null,
+      injuries: null,
+    },
+    {
+      id: SEED_IDS.TRAINER_PRIYA,
+      full_name: "Coach Priya",
+      email: "priya@fitsync.ai",
+      role: "trainer",
+      specialty: "Mobility & Weight Loss",
+      certifications: "NASM-CPT, FRC Mobility Specialist",
+      fitness_goal: null,
+      injuries: null,
+    },
+    {
+      id: SEED_IDS.TRAINER_VIKRAM,
+      full_name: "Coach Vikram",
+      email: "vikram@fitsync.ai",
+      role: "trainer",
+      specialty: "Strength & HIIT",
+      certifications: "CSCS, CrossFit Level 2",
+      fitness_goal: null,
+      injuries: null,
+    },
+    {
+      id: SEED_IDS.MEMBER_RAHUL,
+      full_name: "Rahul Verma",
+      email: "rahul.verma@fitsync.ai",
+      role: "member",
+      specialty: null,
+      certifications: null,
+      fitness_goal: "Post-Injury Rehab & Core Stability",
+      injuries: "Lower back pain",
+    },
+    {
+      id: SEED_IDS.MEMBER_SNEHA,
+      full_name: "Sneha Nair",
+      email: "sneha.nair@fitsync.ai",
+      role: "member",
+      specialty: null,
+      certifications: null,
+      fitness_goal: "Fat Loss",
+      injuries: "Left knee strain",
+    },
+    {
+      id: SEED_IDS.MEMBER_ARJUN,
+      full_name: "Arjun Rao",
+      email: "arjun.rao@fitsync.ai",
+      role: "member",
+      specialty: null,
+      certifications: null,
+      fitness_goal: "Muscle Gain",
+      injuries: "None",
+    },
+  ];
+
+  const resolvedIds = new Map<string, string>();
+  for (const p of profilesData) {
+    const rows = (await sql`
+      INSERT INTO profiles (id, full_name, email, role, specialty, certifications, fitness_goal, injuries)
+      VALUES (${p.id}, ${p.full_name}, ${p.email}, ${p.role}, ${p.specialty}, ${p.certifications}, ${p.fitness_goal}, ${p.injuries})
+      ON CONFLICT (email) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        role = EXCLUDED.role,
+        specialty = EXCLUDED.specialty,
+        certifications = EXCLUDED.certifications,
+        fitness_goal = EXCLUDED.fitness_goal,
+        injuries = EXCLUDED.injuries
+      RETURNING id
+    `) as Array<{ id: string }>;
+    resolvedIds.set(p.email, rows[0].id);
+  }
+
+  const priyaId = resolvedIds.get("priya@fitsync.ai")!;
+  const vikramId = resolvedIds.get("vikram@fitsync.ai")!;
+  const rahulId = resolvedIds.get("rahul.verma@fitsync.ai")!;
+  const snehaId = resolvedIds.get("sneha.nair@fitsync.ai")!;
+  const arjunId = resolvedIds.get("arjun.rao@fitsync.ai")!;
+
+  console.log("3/5 Seeding trainer assignments...");
+  const assignments = [
+    { memberId: rahulId, trainerId: priyaId },
+    { memberId: snehaId, trainerId: priyaId },
+    { memberId: arjunId, trainerId: vikramId },
+  ];
+
+  for (const a of assignments) {
+    await sql`
+      INSERT INTO trainer_assignments (member_id, trainer_id)
+      VALUES (${a.memberId}, ${a.trainerId})
+      ON CONFLICT (member_id, trainer_id) DO NOTHING
+    `;
+  }
+
+  console.log("4/5 Seeding 4 upcoming schedule slots and sample bookings...");
+  const slot1 = futureIso(1, 7, 1);
+  const slot2 = futureIso(1, 9, 1);
+  const slot3 = futureIso(2, 17, 1);
+  const slot4 = futureIso(3, 10, 1);
+
+  const schedulesData = [
+    {
+      id: SEED_IDS.SCHEDULE_HIIT,
+      trainer_id: vikramId,
+      title: "Morning HIIT Blast",
+      category: "Group Class",
+      zone: "Studio A",
+      start_time: slot1.start,
+      end_time: slot1.end,
+      max_capacity: 12,
+    },
+    {
+      id: SEED_IDS.SCHEDULE_MOBILITY,
+      trainer_id: priyaId,
+      title: "Spine-Safe Mobility & Core",
+      category: "Rehab",
+      zone: "Recovery Pod",
+      start_time: slot2.start,
+      end_time: slot2.end,
+      max_capacity: 6,
+    },
+    {
+      id: SEED_IDS.SCHEDULE_STRENGTH,
+      trainer_id: vikramId,
+      title: "Strength & Hypertrophy Pod",
+      category: "Group Class",
+      zone: "Strength Floor",
+      start_time: slot3.start,
+      end_time: slot3.end,
+      max_capacity: 2,
+    },
+    {
+      id: SEED_IDS.SCHEDULE_REHAB_1ON1,
+      trainer_id: priyaId,
+      title: "1-on-1 Joint Mobility Coaching",
+      category: "1-on-1 Session",
+      zone: "Recovery Pod",
+      start_time: slot4.start,
+      end_time: slot4.end,
+      max_capacity: 1,
+    },
+  ];
+
+  for (const s of schedulesData) {
+    await sql`
+      INSERT INTO schedules (id, trainer_id, title, category, zone, start_time, end_time, max_capacity)
+      VALUES (${s.id}, ${s.trainer_id}, ${s.title}, ${s.category}, ${s.zone}, ${s.start_time}, ${s.end_time}, ${s.max_capacity})
+      ON CONFLICT (id) DO UPDATE SET
+        trainer_id = EXCLUDED.trainer_id,
+        title = EXCLUDED.title,
+        category = EXCLUDED.category,
+        zone = EXCLUDED.zone,
+        start_time = EXCLUDED.start_time,
+        end_time = EXCLUDED.end_time,
+        max_capacity = EXCLUDED.max_capacity
+    `;
+  }
+
+  // Idempotent seed bookings: insert only if member has no active booking for that schedule
+  const bookingsData = [
+    { scheduleId: SEED_IDS.SCHEDULE_HIIT, memberId: arjunId, status: "booked" },
+    { scheduleId: SEED_IDS.SCHEDULE_MOBILITY, memberId: rahulId, status: "booked" },
+    { scheduleId: SEED_IDS.SCHEDULE_MOBILITY, memberId: snehaId, status: "booked" },
+    { scheduleId: SEED_IDS.SCHEDULE_STRENGTH, memberId: arjunId, status: "booked" },
+    { scheduleId: SEED_IDS.SCHEDULE_STRENGTH, memberId: rahulId, status: "booked" },
+    { scheduleId: SEED_IDS.SCHEDULE_STRENGTH, memberId: snehaId, status: "waitlisted" },
+  ];
+
+  for (const b of bookingsData) {
+    await sql`
+      INSERT INTO bookings (schedule_id, member_id, status)
+      SELECT ${b.scheduleId}, ${b.memberId}, ${b.status}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM bookings
+        WHERE schedule_id = ${b.scheduleId}
+          AND member_id = ${b.memberId}
+          AND status IN ('booked', 'waitlisted')
+      )
+    `;
+  }
+
+  console.log("5/5 Seeding Rahul's published workout plan and sample readiness logs...");
+  const rahulRoutines: WorkoutRoutineDay[] = [
+    {
+      day: "Monday",
+      focus: "Core Stability & Upper Pull (Spine-Safe)",
+      is_recovery_adjusted: false,
+      exercises: [
+        {
+          id: "mon-ex-1",
+          name: "McGill Bird-Dog",
+          sets: 3,
+          reps: "10 per side",
+          rest_seconds: 45,
+          form_cue: "Brace core gently and keep pelvis level without arching the lower back.",
+          completed: true,
+        },
+        {
+          id: "mon-ex-2",
+          name: "Chest-Supported Dumbbell Row",
+          sets: 3,
+          reps: "12",
+          rest_seconds: 60,
+          form_cue: "Keep chest pressed firmly into bench pad to eliminate lumbar shear.",
+          completed: true,
+        },
+        {
+          id: "mon-ex-3",
+          name: "Dead Bug Hold",
+          sets: 3,
+          reps: "8 per side",
+          rest_seconds: 45,
+          form_cue: "Press lower back softly into the floor while extending opposite arm and leg.",
+          completed: false,
+        },
+      ],
+    },
+    {
+      day: "Wednesday",
+      focus: "Glute Activation & Supported Lower Body",
+      is_recovery_adjusted: false,
+      exercises: [
+        {
+          id: "wed-ex-1",
+          name: "Glute Bridge with Band",
+          sets: 3,
+          reps: "15",
+          rest_seconds: 60,
+          form_cue: "Drive through heels and squeeze glutes at top without hyperextending lumbar spine.",
+          completed: false,
+        },
+        {
+          id: "wed-ex-2",
+          name: "Split-Stance Cable Press",
+          sets: 3,
+          reps: "12",
+          rest_seconds: 60,
+          form_cue: "Maintain stacked ribs over pelvis and neutral spine throughout press.",
+          completed: false,
+        },
+        {
+          id: "wed-ex-3",
+          name: "Pallof Press Anti-Rotation",
+          sets: 3,
+          reps: "10 per side",
+          rest_seconds: 45,
+          form_cue: "Resist torso twist and exhale steadily on full arm extension.",
+          completed: false,
+        },
+      ],
+    },
+    {
+      day: "Friday",
+      focus: "Upper Push & Thoracic Mobility",
+      is_recovery_adjusted: false,
+      exercises: [
+        {
+          id: "fri-ex-1",
+          name: "Incline Dumbbell Bench Press",
+          sets: 3,
+          reps: "10",
+          rest_seconds: 75,
+          form_cue: "Plant feet solidly and keep shoulder blades retracted against the bench.",
+          completed: false,
+        },
+        {
+          id: "fri-ex-2",
+          name: "Side Plank from Knees",
+          sets: 3,
+          reps: "30 sec per side",
+          rest_seconds: 45,
+          form_cue: "Align ear, shoulder, hip, and knee in one clean line.",
+          completed: false,
+        },
+        {
+          id: "fri-ex-3",
+          name: "Cat-Cow Thoracic Flow",
+          sets: 2,
+          reps: "10 slow cycles",
+          rest_seconds: 30,
+          form_cue: "Move smoothly through mid-back without forcing end-range lumbar flexion.",
+          completed: false,
+        },
+      ],
+    },
+  ];
+
+  await sql`
+    INSERT INTO workout_plans (id, member_id, trainer_id, plan_title, week_number, routines, status)
+    VALUES (
+      ${SEED_IDS.PLAN_RAHUL},
+      ${rahulId},
+      ${priyaId},
+      ${"Spine-Safe Strength & Mobility Split"},
+      ${1},
+      ${JSON.stringify(rahulRoutines)}::jsonb,
+      ${"published"}
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      member_id = EXCLUDED.member_id,
+      trainer_id = EXCLUDED.trainer_id,
+      plan_title = EXCLUDED.plan_title,
+      week_number = EXCLUDED.week_number,
+      routines = EXCLUDED.routines,
+      status = EXCLUDED.status,
+      updated_at = NOW()
+  `;
+
+  // Ensure deterministic seed readiness logs for the past few days without duplicating on re-seed
+  const readinessSeed = [
+    {
+      memberId: rahulId,
+      logDate: pastDateString(3),
+      sleepScore: 4,
+      sorenessScore: 2,
+      trainerNotified: false,
+      note: "Good sleep and low lumbar stiffness; cleared for full spine-safe session.",
+    },
+    {
+      memberId: rahulId,
+      logDate: pastDateString(2),
+      sleepScore: 3,
+      sorenessScore: 3,
+      trainerNotified: false,
+      note: "Moderate muscle fatigue; maintained controlled tempo.",
+    },
+    {
+      memberId: rahulId,
+      logDate: pastDateString(1),
+      sleepScore: 4,
+      sorenessScore: 2,
+      trainerNotified: false,
+      note: "Feeling stable after McGill Big 3 warm-up.",
+    },
+    {
+      memberId: snehaId,
+      logDate: pastDateString(1),
+      sleepScore: 2,
+      sorenessScore: 4,
+      trainerNotified: true,
+      note: "Auto-notified Coach Priya: Elevated knee soreness and low sleep (2/5). Switched to low-impact upper body & mobility.",
+    },
+    {
+      memberId: arjunId,
+      logDate: pastDateString(1),
+      sleepScore: 5,
+      sorenessScore: 2,
+      trainerNotified: false,
+      note: "Peak readiness for progressive overload session.",
+    },
+  ];
+
+  for (const r of readinessSeed) {
+    await sql`
+      INSERT INTO readiness_logs (member_id, log_date, sleep_score, soreness_score, trainer_notified, ai_adjustment_note)
+      SELECT ${r.memberId}, ${r.logDate}::date, ${r.sleepScore}, ${r.sorenessScore}, ${r.trainerNotified}, ${r.note}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM readiness_logs
+        WHERE member_id = ${r.memberId} AND log_date = ${r.logDate}::date
+      )
+    `;
+  }
+
+  console.log("FitSync AI database schema applied and demo data seeded successfully!");
+}
+
+seed().catch((error) => {
+  console.error("Failed to seed FitSync AI database:", error);
+  process.exit(1);
+});

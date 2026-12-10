@@ -1,0 +1,75 @@
+import { apiRequest } from "@/services/apiClient";
+import type {
+  GenerateWorkoutPlanInput,
+  RebalanceWorkoutInput,
+  RebalanceWorkoutResult,
+  ToggleExerciseInput,
+  UpdateWorkoutPlanInput,
+  WorkoutPlan,
+  WorkoutStats,
+} from "@/types/fitsync";
+
+export async function fetchWorkoutPlans(params?: {
+  memberId?: string;
+  trainerId?: string;
+}): Promise<WorkoutPlan[]> {
+  const search = new URLSearchParams();
+  if (params?.memberId) search.set("memberId", params.memberId);
+  if (params?.trainerId) search.set("trainerId", params.trainerId);
+  const qs = search.toString();
+  const data = await apiRequest<{ plans: WorkoutPlan[] }>(
+    `/api/workouts${qs ? `?${qs}` : ""}`
+  );
+  return data.plans;
+}
+
+export async function updateWorkoutPlan(
+  input: UpdateWorkoutPlanInput
+): Promise<WorkoutPlan> {
+  const data = await apiRequest<{ plan: WorkoutPlan }>("/api/workouts", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return data.plan;
+}
+
+export async function generateWorkoutPlan(
+  input: GenerateWorkoutPlanInput
+): Promise<WorkoutPlan> {
+  const data = await apiRequest<{ plan: WorkoutPlan }>(
+    "/api/ai/generate-plan",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+  return data.plan;
+}
+
+export async function rebalanceWorkout(
+  input: RebalanceWorkoutInput
+): Promise<RebalanceWorkoutResult> {
+  return apiRequest<RebalanceWorkoutResult>("/api/ai/rebalance-workout", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function toggleExercise(
+  input: ToggleExerciseInput
+): Promise<{ plan: WorkoutPlan; stats: WorkoutStats }> {
+  return apiRequest<{ plan: WorkoutPlan; stats: WorkoutStats }>(
+    "/api/workouts/toggle-exercise",
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function fetchWorkoutStats(
+  memberId?: string
+): Promise<WorkoutStats> {
+  const qs = memberId ? `?memberId=${encodeURIComponent(memberId)}` : "";
+  return apiRequest<WorkoutStats>(`/api/workouts/stats${qs}`);
+}

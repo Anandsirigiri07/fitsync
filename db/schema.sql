@@ -1,0 +1,82 @@
+-- FitSync AI - Neon Serverless Postgres Schema
+-- Idempotent DDL script: safe to run repeatedly.
+
+CREATE TABLE IF NOT EXISTS profiles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  full_name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'trainer', 'member')),
+  specialty TEXT,
+  certifications TEXT,
+  fitness_goal TEXT,
+  injuries TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS trainer_assignments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  trainer_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_trainer_assignment UNIQUE (member_id, trainer_id)
+);
+
+CREATE TABLE IF NOT EXISTS schedules (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  trainer_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('Group Class', '1-on-1 Session', 'Rehab')),
+  zone TEXT NOT NULL,
+  start_time TIMESTAMPTZ NOT NULL,
+  end_time TIMESTAMPTZ NOT NULL,
+  max_capacity INT NOT NULL DEFAULT 10 CHECK (max_capacity > 0),
+  CONSTRAINT chk_schedule_time_order CHECK (end_time > start_time)
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  schedule_id UUID NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('booked', 'waitlisted', 'cancelled')) DEFAULT 'booked',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_active_member_schedule
+  ON bookings (schedule_id, member_id)
+  WHERE status IN ('booked', 'waitlisted');
+
+CREATE INDEX IF NOT EXISTS idx_bookings_schedule_status_created
+  ON bookings (schedule_id, status, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS workout_plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  trainer_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  plan_title TEXT NOT NULL,
+  week_number INT NOT NULL DEFAULT 1,
+  routines JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'published')) DEFAULT 'published',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workout_plans_member_updated
+  ON workout_plans (member_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS readiness_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  log_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  sleep_score INT NOT NULL CHECK (sleep_score BETWEEN 1 AND 5),
+  soreness_score INT NOT NULL CHECK (soreness_score BETWEEN 1 AND 5),
+  trainer_notified BOOLEAN NOT NULL DEFAULT FALSE,
+  ai_adjustment_note TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_readiness_logs_member_date
+  ON readiness_logs (member_id, log_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_schedules_trainer_time
+  ON schedules (trainer_id, start_time, end_time);
+
+CREATE INDEX IF NOT EXISTS idx_schedules_zone_time
+  ON schedules (zone, start_time, end_time);

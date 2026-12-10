@@ -1,0 +1,283 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useOptionalDemoRole } from "@/context/RoleContext";
+import {
+  fetchWorkoutPlans,
+  fetchWorkoutStats,
+  generateWorkoutPlan as generateWorkoutPlanService,
+  rebalanceWorkout as rebalanceWorkoutService,
+  toggleExercise as toggleExerciseService,
+  updateWorkoutPlan as updateWorkoutPlanService,
+} from "@/services/workoutService";
+import type {
+  GenerateWorkoutPlanInput,
+  RebalanceWorkoutInput,
+  RebalanceWorkoutResult,
+  UpdateWorkoutPlanInput,
+  WorkoutPlan,
+  WorkoutStats,
+} from "@/types/fitsync";
+
+export interface UseWorkoutPlanResult {
+  plans: WorkoutPlan[];
+  activePlan: WorkoutPlan | null;
+  stats: WorkoutStats | null;
+  loading: boolean;
+  mutating: boolean;
+  error: string | null;
+  alertBanner: string | null;
+  refetch: () => Promise<void>;
+  generatePlan: (
+    input: Omit<GenerateWorkoutPlanInput, "memberId"> & { memberId?: string }
+  ) => Promise<WorkoutPlan>;
+  rebalance: (
+    input: Omit<RebalanceWorkoutInput, "memberId"> & { memberId?: string }
+  ) => Promise<RebalanceWorkoutResult>;
+  toggleExercise: (
+    day: string,
+    exerciseId: string,
+    completed?: boolean,
+    planId?: string
+  ) => Promise<void>;
+  updatePlan: (input: UpdateWorkoutPlanInput) => Promise<WorkoutPlan>;
+  publishPlan: (planId?: string) => Promise<WorkoutPlan>;
+  clearAlert: () => void;
+  clearError: () => void;
+}
+
+export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
+  const roleCtx = useOptionalDemoRole();
+  const resolvedMemberId =
+    memberId ??
+    (roleCtx?.activeProfile?.role === "member"
+      ? roleCtx.activeProfile.id
+      : undefined);
+
+  const [plans, setPlans] = useState<WorkoutPlan[]>([]);
+  const [stats, setStats] = useState<WorkoutStats | null>(null);
+  const [loading, setLoading] = useState<boolean>(Boolean(resolvedMemberId));
+  const [mutating, setMutating] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [alertBanner, setAlertBanner] = useState<string | null>(null);
+
+  const clearAlert = useCallback(() => setAlertBanner(null), []);
+  const clearError = useCallback(() => setError(null), []);
+
+  const refetch = useCallback(async () => {
+    if (!resolvedMemberId) {
+      setPlans([]);
+      setStats(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const [fetchedPlans, fetchedStats] = await Promise.all([
+        fetchWorkoutPlans({ memberId: resolvedMemberId }),
+        fetchWorkoutStats(resolvedMemberId),
+      ]);
+      setPlans(fetchedPlans);
+      setStats(fetchedStats);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load workout plan"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [resolvedMemberId]);
+
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
+
+  const activePlan = useMemo(() => {
+    if (plans.length === 0) return null;
+    return plans.find((p) => p.status === "published") ?? plans[0] ?? null;
+  }, [plans]);
+
+  const generatePlan = useCallback(
+    async (
+      input: Omit<GenerateWorkoutPlanInput, "memberId"> & { memberId?: string }
+    ) => {
+      const targetMemberId = input.memberId ?? resolvedMemberId;
+      if (!targetMemberId) {
+        const msg = "memberId is required to generate a workout plan.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      setMutating(true);
+      setError(null);
+      try {
+        const plan = await generateWorkoutPlanService({
+          ...input,
+          memberId: targetMemberId,
+        });
+        await refetch();
+        return plan;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Failed to generate workout plan";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [refetch, resolvedMemberId]
+  );
+
+  const rebalance = useCallback(
+    async (
+      input: Omit<RebalanceWorkoutInput, "memberId"> & { memberId?: string }
+    ) => {
+      const targetMemberId = input.memberId ?? resolvedMemberId;
+      if (!targetMemberId) {
+        const msg = "memberId is required to submit a readiness check-in.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      setMutating(true);
+      setError(null);
+      try {
+        const result = await rebalanceWorkoutService({
+          ...input,
+          memberId: targetMemberId,
+        });
+        if (result.alert_banner) {
+          setAlertBanner(result.alert_banner);
+        }
+        await refetch();
+        return result;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to rebalance workout";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [refetch, resolvedMemberId]
+  );
+
+  const toggleExercise = useCallback(
+    async (
+      day: string,
+      exerciseId: string,
+      completed?: boolean,
+      explicitPlanId?: string
+    ) => {
+      const targetPlanId = explicitPlanId ?? activePlan?.id;
+      if (!targetPlanId) {
+        throw new Error("No active workout plan selected");
+      }
+
+      const previousPlans = plans;
+      setPlans((current) =>
+        current.map((plan) => {
+          if (plan.id !== targetPlanId) return plan;
+          return {
+            ...plan,
+            routines: plan.routines.map((routine) => {
+              if (routine.day.toLowerCase() !== day.toLowerCase()) return routine;
+              return {
+                ...routine,
+                exercises: routine.exercises.map((ex) => {
+                  if (ex.id !== exerciseId) return ex;
+                  return {
+                    ...ex,
+                    completed:
+                      typeof completed === "boolean"
+                        ? completed
+                        : !ex.completed,
+                  };
+                }),
+              };
+            }),
+          };
+        })
+      );
+
+      setMutating(true);
+      setError(null);
+      try {
+        const result = await toggleExerciseService({
+          planId: targetPlanId,
+          day,
+          exerciseId,
+          completed,
+        });
+        setPlans((current) =>
+          current.map((p) => (p.id === result.plan.id ? result.plan : p))
+        );
+        setStats(result.stats);
+      } catch (err) {
+        setPlans(previousPlans);
+        const msg =
+          err instanceof Error ? err.message : "Failed to update exercise";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [activePlan?.id, plans]
+  );
+
+  const updatePlan = useCallback(
+    async (input: UpdateWorkoutPlanInput) => {
+      setMutating(true);
+      setError(null);
+      try {
+        const updated = await updateWorkoutPlanService(input);
+        await refetch();
+        return updated;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to update workout plan";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [refetch]
+  );
+
+  const publishPlan = useCallback(
+    async (explicitPlanId?: string) => {
+      const targetPlanId = explicitPlanId ?? plans[0]?.id;
+      if (!targetPlanId) {
+        throw new Error("No workout plan available to publish");
+      }
+      return updatePlan({ planId: targetPlanId, status: "published" });
+    },
+    [plans, updatePlan]
+  );
+
+  return {
+    plans,
+    activePlan,
+    stats,
+    loading,
+    mutating,
+    error,
+    alertBanner,
+    refetch,
+    generatePlan,
+    rebalance,
+    toggleExercise,
+    updatePlan,
+    publishPlan,
+    clearAlert,
+    clearError,
+  };
+}
