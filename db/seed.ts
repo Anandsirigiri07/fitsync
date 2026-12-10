@@ -821,6 +821,21 @@ async function seed() {
     `;
   }
 
+  console.log("8/8 Seeding initial coach-to-member notification if empty...");
+  await sql`
+    INSERT INTO member_notifications (member_id, trainer_id, plan_id, title, message, is_read)
+    SELECT
+      ${rahulId},
+      ${priyaId},
+      ${SEED_IDS.PLAN_RAHUL},
+      'Workout Plan Published by Coach Priya: "Spine-Safe Strength & Mobility Split"',
+      'Coach Priya published your 3-day injury-safe split avoiding axial spinal loading. Tap View Plan below to begin!',
+      FALSE
+    WHERE NOT EXISTS (
+      SELECT 1 FROM member_notifications WHERE member_id = ${rahulId}
+    )
+  `;
+
   console.log("FitSync AI database schema applied and demo data seeded successfully!");
 }
 

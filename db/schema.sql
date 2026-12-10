@@ -162,3 +162,17 @@ CREATE TABLE IF NOT EXISTS diet_plans (
   foods_to_avoid JSONB NOT NULL DEFAULT '[]'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS member_notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  trainer_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+  plan_id UUID REFERENCES workout_plans(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_notifications_member_unread
+  ON member_notifications (member_id, is_read, created_at DESC);

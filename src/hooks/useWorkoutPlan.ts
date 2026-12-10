@@ -5,10 +5,11 @@ import { useSession } from "next-auth/react";
 import {
   createWorkoutPlan as createWorkoutPlanService,
   fetchDietPlan,
-  fetchWorkoutPlans,
+  fetchWorkoutPlansData,
   fetchWorkoutStats,
   generateDietPlan as generateDietPlanService,
   generateWorkoutPlan as generateWorkoutPlanService,
+  markMemberNotificationRead,
   rebalanceWorkout as rebalanceWorkoutService,
   toggleExercise as toggleExerciseService,
   updateWorkoutPlan as updateWorkoutPlanService,
@@ -19,6 +20,7 @@ import type {
   DietPlan,
   GenerateDietPlanInput,
   GenerateWorkoutPlanInput,
+  MemberNotification,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
   UpdateWorkoutPlanInput,
@@ -29,6 +31,7 @@ import type {
 export interface UseWorkoutPlanResult {
   plans: WorkoutPlan[];
   activePlan: WorkoutPlan | null;
+  notifications: MemberNotification[];
   stats: WorkoutStats | null;
   dietPlan: DietPlan | null;
   latestAvoidWorkouts: AvoidedWorkoutItem[];
@@ -43,6 +46,7 @@ export interface UseWorkoutPlanResult {
   alertBanner: string | null;
   refetch: (options?: { silent?: boolean }) => Promise<void>;
   syncNow: () => Promise<void>;
+  dismissNotification: (notificationId?: string) => Promise<void>;
   createPlan: (
     input: Omit<CreateManualWorkoutPlanInput, "memberId"> & { memberId?: string }
   ) => Promise<WorkoutPlan>;
@@ -82,13 +86,14 @@ export function useWorkoutPlan(
   memberId?: string,
   options: UseWorkoutPlanOptions = {}
 ): UseWorkoutPlanResult {
-  const { liveSync = true, pollIntervalMs = 4000 } = options;
+  const { liveSync = true, pollIntervalMs = 3000 } = options;
   const { data: session, status } = useSession();
   const resolvedMemberId =
     memberId ??
     (session?.user?.role === "member" ? session.user.id : undefined);
 
   const [plans, setPlans] = useState<WorkoutPlan[]>([]);
+  const [notifications, setNotifications] = useState<MemberNotification[]>([]);
   const [stats, setStats] = useState<WorkoutStats | null>(null);
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null);
   const [avoidOverrides, setAvoidOverrides] = useState<AvoidedWorkoutItem[] | null>(
@@ -134,6 +139,7 @@ export function useWorkoutPlan(
       const silent = Boolean(opts?.silent);
       if (!resolvedMemberId) {
         setPlans([]);
+        setNotifications([]);
         setStats(null);
         setDietPlan(null);
         setLoading(false);
@@ -155,12 +161,14 @@ export function useWorkoutPlan(
       }
 
       try {
-        const [fetchedPlans, fetchedStats, fetchedDiet] = await Promise.all([
-          fetchWorkoutPlans({ memberId: resolvedMemberId }),
+        const [planPayload, fetchedStats, fetchedDiet] = await Promise.all([
+          fetchWorkoutPlansData({ memberId: resolvedMemberId }),
           fetchWorkoutStats(resolvedMemberId),
           fetchDietPlan(resolvedMemberId).catch(() => null),
         ]);
 
+        const fetchedPlans = planPayload.plans;
+        const fetchedNotifications = planPayload.notifications;
         const nextTop = fetchedPlans[0] ?? null;
         const nextSig = getPlanSignature(nextTop);
 
@@ -182,6 +190,7 @@ export function useWorkoutPlan(
         lastPlanSigRef.current = nextSig;
 
         setPlans(fetchedPlans);
+        setNotifications(fetchedNotifications);
         setStats(fetchedStats);
         setDietPlan(fetchedDiet);
         setLastSyncedAt(new Date().toISOString());
@@ -206,6 +215,26 @@ export function useWorkoutPlan(
   const syncNow = useCallback(async () => {
     await refetch({ silent: true });
   }, [refetch]);
+
+  const dismissNotification = useCallback(
+    async (notificationId?: string) => {
+      if (notificationId) {
+        setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      } else {
+        setNotifications([]);
+      }
+      try {
+        const remaining = await markMemberNotificationRead({
+          notificationId,
+          memberId: resolvedMemberId,
+        });
+        setNotifications(remaining);
+      } catch {
+        // Keep optimistic UI state on transient error; next poll reconciles cleanly
+      }
+    },
+    [resolvedMemberId]
+  );
 
   useEffect(() => {
     if (status === "authenticated") {
@@ -542,6 +571,7 @@ export function useWorkoutPlan(
   return {
     plans,
     activePlan,
+    notifications,
     stats,
     dietPlan,
     latestAvoidWorkouts,
@@ -556,6 +586,7 @@ export function useWorkoutPlan(
     alertBanner,
     refetch,
     syncNow,
+    dismissNotification,
     createPlan,
     generatePlan,
     rebalance,

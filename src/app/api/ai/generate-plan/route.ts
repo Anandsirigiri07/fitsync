@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { generateAdaptiveWorkoutPlan } from "@/lib/gemini";
 import { created, handleApiError, HttpError, notFound } from "@/lib/http";
 import {
+  createMemberNotification,
   getProfileById,
   incrementSubscriptionAiUsage,
   saveGeneratedWorkoutPlan,
@@ -12,7 +13,7 @@ import { generatePlanSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole(["admin", "trainer"]);
+    const caller = await requireRole(["admin", "trainer"]);
     const body = await request.json();
     const input = generatePlanSchema.parse(body);
 
@@ -57,7 +58,20 @@ export async function POST(request: NextRequest) {
 
     await incrementSubscriptionAiUsage(input.memberId);
 
-    return created({ plan });
+    let notification = null;
+    if (plan.status === "published") {
+      const coachName = plan.trainer_name || caller.full_name || "Your Coach";
+      notification = await createMemberNotification({
+        memberId: plan.member_id,
+        trainerId: plan.trainer_id || caller.id,
+        planId: plan.id,
+        title: `New AI Plan Published by ${coachName}: "${plan.plan_title}"`,
+        message: `${coachName} generated and published your personalized plan "${plan.plan_title}" (${plan.routines.length} training day${plan.routines.length === 1 ? "" : "s"}).`,
+        dedupeSamePlan: true,
+      });
+    }
+
+    return created({ plan, notification });
   } catch (error) {
     return handleApiError(error);
   }

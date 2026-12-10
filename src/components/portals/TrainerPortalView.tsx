@@ -533,31 +533,35 @@ export function TrainerPortalView() {
       })
     );
 
-    const saved =
-      activePlan && !hasUnsavedLocalDraft
-        ? await updatePlan({
-            planId: activePlan.id,
-            plan_title: cleanTitle,
-            routines: sanitizedRoutines,
-            status,
-          })
-        : await createPlan({
-            memberId: targetMember.id,
-            trainerId: effectiveTrainerId,
-            planTitle: cleanTitle,
-            routines: sanitizedRoutines,
-            status,
-          });
+    try {
+      const saved =
+        activePlan && !hasUnsavedLocalDraft
+          ? await updatePlan({
+              planId: activePlan.id,
+              plan_title: cleanTitle,
+              routines: sanitizedRoutines,
+              status,
+            })
+          : await createPlan({
+              memberId: targetMember.id,
+              trainerId: effectiveTrainerId,
+              planTitle: cleanTitle,
+              routines: sanitizedRoutines,
+              status,
+            });
 
-    setDraftTitle(saved.plan_title);
-    setDraftRoutines(saved.routines);
-    clearDirty();
+      setDraftTitle(saved.plan_title);
+      setDraftRoutines(saved.routines);
+      clearDirty();
 
-    setPublishToast(
-      status === "published"
-        ? `Plan "${saved.plan_title}" is now PUBLISHED · LIVE on ${targetMember.full_name}'s Member Portal!`
-        : "Draft saved to Neon Postgres (hidden from member until published)."
-    );
+      setPublishToast(
+        status === "published"
+          ? `Plan "${saved.plan_title}" is PUBLISHED · LIVE — notification & routine sent to ${targetMember.full_name}'s Member Portal!`
+          : "Draft saved to Neon Postgres (hidden from member until published)."
+      );
+    } catch {
+      // Error surfaced cleanly via hook `error` banner in builder header
+    }
   };
 
   const isClientPlanLoading =
@@ -829,10 +833,31 @@ export function TrainerPortalView() {
                       publish
                     </span>
                     <span className="font-label text-label-lg">
-                      Publish Plan to Member
+                      {mutating ? "Saving..." : "Publish Plan to Member"}
                     </span>
                   </button>
                 </div>
+
+                {error ? (
+                  <div
+                    role="alert"
+                    className="p-3 rounded bg-terracotta-container border border-terracotta-amber text-on-terracotta-container font-body text-body-md"
+                  >
+                    {error}
+                  </div>
+                ) : null}
+
+                {publishToast ? (
+                  <div
+                    role="status"
+                    className="p-3 rounded bg-light-primary-container border border-sage-green/50 text-light-on-primary-container font-body text-body-md flex items-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[18px] text-sage-green shrink-0" aria-hidden="true">
+                      notifications_active
+                    </span>
+                    <span>{publishToast}</span>
+                  </div>
+                ) : null}
               </div>
 
               {/* Client Intake & AI Guardrail Parameter Box */}
@@ -944,12 +969,6 @@ export function TrainerPortalView() {
                 </div>
               ) : null}
             </div>
-
-            {error ? (
-              <div className="p-3 rounded bg-terracotta-container border border-terracotta-amber text-on-terracotta-container font-body text-body-md">
-                {error}
-              </div>
-            ) : null}
 
             {/* Day Tabs + Add Day */}
             {draftRoutines.length > 0 ? (

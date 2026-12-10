@@ -12,6 +12,7 @@ import type {
   CreateTrainerInput,
   DietMealItem,
   DietPlan,
+  MemberNotification,
   MemberSubscriptionRecord,
   MemberWithTrainer,
   MySubscriptionResponse,
@@ -1656,4 +1657,145 @@ export async function getSubscriptionsOverview(): Promise<SubscriptionsOverviewR
     members,
     trends,
   };
+}
+
+let ensureNotificationsPromise: Promise<void> | null = null;
+
+async function ensureMemberNotificationsTable(): Promise<void> {
+  if (!ensureNotificationsPromise) {
+    const sql = getSql();
+    ensureNotificationsPromise = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS member_notifications (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          member_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          trainer_id UUID REFERENCES profiles(id) ON DELETE SET NULL,
+          plan_id UUID REFERENCES workout_plans(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          message TEXT NOT NULL,
+          is_read BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_member_notifications_member_unread
+          ON member_notifications (member_id, is_read, created_at DESC)
+      `;
+    })().catch((err) => {
+      ensureNotificationsPromise = null;
+      throw err;
+    });
+  }
+  await ensureNotificationsPromise;
+}
+
+function mapMemberNotificationRow(
+  row: Record<string, unknown>
+): MemberNotification {
+  return {
+    id: String(row.id),
+    member_id: String(row.member_id),
+    trainer_id: row.trainer_id ? String(row.trainer_id) : null,
+    trainer_name: row.trainer_name ? String(row.trainer_name) : null,
+    plan_id: row.plan_id ? String(row.plan_id) : null,
+    title: String(row.title),
+    message: String(row.message),
+    is_read: Boolean(row.is_read),
+    created_at: new Date(String(row.created_at ?? Date.now())).toISOString(),
+  };
+}
+
+export async function createMemberNotification(params: {
+  memberId: string;
+  trainerId?: string | null;
+  planId?: string | null;
+  title: string;
+  message: string;
+  dedupeSamePlan?: boolean;
+}): Promise<MemberNotification> {
+  await ensureMemberNotificationsTable();
+  const sql = getSql();
+
+  if (params.dedupeSamePlan !== false && params.planId) {
+    await sql`
+      UPDATE member_notifications
+      SET is_read = TRUE
+      WHERE member_id = ${params.memberId}
+        AND plan_id = ${params.planId}
+        AND is_read = FALSE
+    `;
+  }
+
+  const inserted = (await sql`
+    INSERT INTO member_notifications (member_id, trainer_id, plan_id, title, message, is_read)
+    VALUES (
+      ${params.memberId},
+      ${params.trainerId ?? null},
+      ${params.planId ?? null},
+      ${params.title},
+      ${params.message},
+      FALSE
+    )
+    RETURNING id
+  `) as Array<{ id: string }>;
+
+  const rows = (await sql`
+    SELECT n.*, t.full_name AS trainer_name
+    FROM member_notifications n
+    LEFT JOIN profiles t ON t.id = n.trainer_id
+    WHERE n.id = ${inserted[0].id}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  return mapMemberNotificationRow(rows[0]);
+}
+
+export async function listMemberNotifications(
+  memberId: string,
+  unreadOnly = false
+): Promise<MemberNotification[]> {
+  await ensureMemberNotificationsTable();
+  const sql = getSql();
+
+  const rows = unreadOnly
+    ? ((await sql`
+        SELECT n.*, t.full_name AS trainer_name
+        FROM member_notifications n
+        LEFT JOIN profiles t ON t.id = n.trainer_id
+        WHERE n.member_id = ${memberId} AND n.is_read = FALSE
+        ORDER BY n.created_at DESC
+        LIMIT 20
+      `) as Array<Record<string, unknown>>)
+    : ((await sql`
+        SELECT n.*, t.full_name AS trainer_name
+        FROM member_notifications n
+        LEFT JOIN profiles t ON t.id = n.trainer_id
+        WHERE n.member_id = ${memberId}
+        ORDER BY n.created_at DESC
+        LIMIT 20
+      `) as Array<Record<string, unknown>>);
+
+  return rows.map(mapMemberNotificationRow);
+}
+
+export async function markMemberNotificationsRead(params: {
+  memberId: string;
+  notificationId?: string;
+}): Promise<void> {
+  await ensureMemberNotificationsTable();
+  const sql = getSql();
+
+  if (params.notificationId) {
+    await sql`
+      UPDATE member_notifications
+      SET is_read = TRUE
+      WHERE id = ${params.notificationId} AND member_id = ${params.memberId}
+    `;
+  } else {
+    await sql`
+      UPDATE member_notifications
+      SET is_read = TRUE
+      WHERE member_id = ${params.memberId} AND is_read = FALSE
+    `;
+  }
 }

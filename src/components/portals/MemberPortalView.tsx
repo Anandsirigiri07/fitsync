@@ -100,6 +100,7 @@ export function MemberPortalView() {
 
   const {
     activePlan,
+    notifications: trainerNotifications,
     stats,
     dietPlan,
     latestAvoidWorkouts,
@@ -112,6 +113,7 @@ export function MemberPortalView() {
     error: planError,
     alertBanner,
     syncNow,
+    dismissNotification,
     clearSyncNotice,
     rebalance,
     generateDiet,
@@ -312,6 +314,76 @@ export function MemberPortalView() {
       />
 
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto flex flex-col gap-6">
+        {/* Persistent Trainer Plan / Diet Notifications (persisted in Neon + live-polled every 3s) */}
+        {trainerNotifications.length > 0 ? (
+          <section
+            aria-label="Trainer notifications"
+            className="flex flex-col gap-2.5"
+          >
+            {trainerNotifications.map((notif) => (
+              <div
+                key={notif.id}
+                role="status"
+                className="animate-slide-down bg-light-primary-container border border-sage-green border-l-4 border-l-sage-green rounded-lg px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <span
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-sage-green text-light-on-primary shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">
+                      notifications_active
+                    </span>
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full bg-sage-green text-light-on-primary font-label text-label-sm font-semibold">
+                        Coach Notification
+                      </span>
+                      <span className="font-title text-title-md text-light-on-primary-container">
+                        {notif.title}
+                      </span>
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        ·{" "}
+                        {new Date(notif.created_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <p className="font-body text-body-md text-light-on-primary-container">
+                      {notif.message}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetSelector = notif.plan_id
+                        ? 'section[aria-label="Guided Workout Plan"]'
+                        : 'section[aria-label="Nutrition and Recovery Diet Plan"]';
+                      document
+                        .querySelector(targetSelector)
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className="px-3 py-1.5 rounded bg-sage-green text-light-on-primary font-label text-label-sm font-semibold hover:bg-sage-green-hover"
+                  >
+                    {notif.plan_id ? "View Plan ↓" : "View Diet ↓"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void dismissNotification(notif.id)}
+                    className="px-3 py-1.5 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-sm font-semibold hover:bg-light-surface-container-low"
+                  >
+                    Mark Read ✓
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        ) : null}
+
         {/* 0. Member Self-Service Injury, Goal & Training Intake */}
         <MemberIntakeCard
           member={myProfile}

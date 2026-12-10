@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { generateAdaptiveDietPlan } from "@/lib/gemini";
 import { handleApiError, HttpError, notFound, ok } from "@/lib/http";
 import {
+  createMemberNotification,
   getDietPlanForMember,
   getProfileById,
   incrementSubscriptionAiUsage,
@@ -88,6 +89,18 @@ export async function POST(request: NextRequest) {
       }),
       incrementSubscriptionAiUsage(targetMemberId),
     ]);
+
+    if (caller.role !== "member") {
+      const coachName = caller.full_name || "Your Coach";
+      await createMemberNotification({
+        memberId: targetMemberId,
+        trainerId: caller.id,
+        planId: null,
+        title: `Diet Plan Updated by ${coachName}`,
+        message: `${coachName} tailored your ${saved.diet_preference} nutrition plan (${saved.daily_calories} kcal, ${saved.protein_g}g protein). Check the Nutrition & Healing Diet section below!`,
+        dedupeSamePlan: false,
+      });
+    }
 
     return ok({ diet_plan: saved });
   } catch (error) {

@@ -4,6 +4,7 @@ import type {
   DietPlan,
   GenerateDietPlanInput,
   GenerateWorkoutPlanInput,
+  MemberNotification,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
   ToggleExerciseInput,
@@ -12,18 +13,44 @@ import type {
   WorkoutStats,
 } from "@/types/fitsync";
 
-export async function fetchWorkoutPlans(params?: {
+export async function fetchWorkoutPlansData(params?: {
   memberId?: string;
   trainerId?: string;
-}): Promise<WorkoutPlan[]> {
+}): Promise<{ plans: WorkoutPlan[]; notifications: MemberNotification[] }> {
   const search = new URLSearchParams();
   if (params?.memberId) search.set("memberId", params.memberId);
   if (params?.trainerId) search.set("trainerId", params.trainerId);
   const qs = search.toString();
-  const data = await apiRequest<{ plans: WorkoutPlan[] }>(
-    `/api/workouts${qs ? `?${qs}` : ""}`
-  );
+  const data = await apiRequest<{
+    plans: WorkoutPlan[];
+    notifications?: MemberNotification[];
+  }>(`/api/workouts${qs ? `?${qs}` : ""}`);
+  return {
+    plans: data.plans ?? [],
+    notifications: data.notifications ?? [],
+  };
+}
+
+export async function fetchWorkoutPlans(params?: {
+  memberId?: string;
+  trainerId?: string;
+}): Promise<WorkoutPlan[]> {
+  const data = await fetchWorkoutPlansData(params);
   return data.plans;
+}
+
+export async function markMemberNotificationRead(input?: {
+  notificationId?: string;
+  memberId?: string;
+}): Promise<MemberNotification[]> {
+  const data = await apiRequest<{ notifications: MemberNotification[] }>(
+    "/api/notifications",
+    {
+      method: "PATCH",
+      body: JSON.stringify(input ?? {}),
+    }
+  );
+  return data.notifications ?? [];
 }
 
 export async function createWorkoutPlan(

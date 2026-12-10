@@ -243,6 +243,18 @@ export interface GenerateDietPlanInput {
   fitnessGoal?: string;
 }
 
+export interface MemberNotification {
+  id: string;
+  member_id: string;
+  trainer_id: string | null;
+  trainer_name?: string | null;
+  plan_id: string | null;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 export interface ReadinessLog {
   id: string;
   member_id: string;
