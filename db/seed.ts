@@ -476,6 +476,13 @@ async function seed() {
       sleepScore: 4,
       sorenessScore: 2,
       trainerNotified: false,
+      medicalCondition: "Lower back pain",
+      issueDescription: "Mild morning stiffness only",
+      avoidWorkouts: [],
+      recoveryTips: [
+        "Maintain neutral spine alignment during hip hinges.",
+        "Start every session with 5 minutes of diaphragmatic core bracing.",
+      ],
       note: "Good sleep and low lumbar stiffness; cleared for full spine-safe session.",
     },
     {
@@ -484,6 +491,10 @@ async function seed() {
       sleepScore: 3,
       sorenessScore: 3,
       trainerNotified: false,
+      medicalCondition: "Lower back pain",
+      issueDescription: null,
+      avoidWorkouts: [],
+      recoveryTips: [],
       note: "Moderate muscle fatigue; maintained controlled tempo.",
     },
     {
@@ -492,6 +503,10 @@ async function seed() {
       sleepScore: 4,
       sorenessScore: 2,
       trainerNotified: false,
+      medicalCondition: "Lower back pain",
+      issueDescription: null,
+      avoidWorkouts: [],
+      recoveryTips: [],
       note: "Feeling stable after McGill Big 3 warm-up.",
     },
     {
@@ -500,7 +515,28 @@ async function seed() {
       sleepScore: 2,
       sorenessScore: 4,
       trainerNotified: true,
-      note: "Auto-notified Coach Priya: Elevated knee soreness and low sleep (2/5). Switched to low-impact upper body & mobility.",
+      medicalCondition: "Knee / Ligament Strain",
+      issueDescription: "Left knee tenderness climbing stairs after yesterday walk.",
+      avoidWorkouts: [
+        {
+          name: "Box Jumps & Plyometrics",
+          body_part: "Left Patellar Tendon",
+          reason: "High landing deceleration forces overload irritated knee tendons.",
+          picture_key: "high_impact_jumping",
+        },
+        {
+          name: "Deep Barbell Forward Lunges",
+          body_part: "Anterior Knee Joint",
+          reason: "Deep knee flexion under load spikes patellofemoral shear stress.",
+          picture_key: "deep_knee_shear",
+        },
+      ],
+      recoveryTips: [
+        "Keep shins vertical on bridges and avoid deep knee flexion beyond 60 degrees.",
+        "Apply 10-12 minutes of cold compress post-session if mild swelling appears.",
+        "Prioritize 7.5+ hours of sleep and collagen-rich hydration for tendon repair.",
+      ],
+      note: "Auto-notified Coach Priya: Knee strain + low sleep (2/5). Swapped to low-impact upper & glute bridges.",
     },
     {
       memberId: arjunId,
@@ -508,14 +544,39 @@ async function seed() {
       sleepScore: 5,
       sorenessScore: 2,
       trainerNotified: false,
+      medicalCondition: "None",
+      issueDescription: null,
+      avoidWorkouts: [],
+      recoveryTips: [],
       note: "Peak readiness for progressive overload session.",
     },
   ];
 
   for (const r of readinessSeed) {
     await sql`
-      INSERT INTO readiness_logs (member_id, log_date, sleep_score, soreness_score, trainer_notified, ai_adjustment_note)
-      SELECT ${r.memberId}, ${r.logDate}::date, ${r.sleepScore}, ${r.sorenessScore}, ${r.trainerNotified}, ${r.note}
+      INSERT INTO readiness_logs (
+        member_id,
+        log_date,
+        sleep_score,
+        soreness_score,
+        trainer_notified,
+        medical_condition,
+        issue_description,
+        avoid_workouts,
+        recovery_tips,
+        ai_adjustment_note
+      )
+      SELECT
+        ${r.memberId},
+        ${r.logDate}::date,
+        ${r.sleepScore},
+        ${r.sorenessScore},
+        ${r.trainerNotified},
+        ${r.medicalCondition},
+        ${r.issueDescription},
+        ${JSON.stringify(r.avoidWorkouts)}::jsonb,
+        ${JSON.stringify(r.recoveryTips)}::jsonb,
+        ${r.note}
       WHERE NOT EXISTS (
         SELECT 1 FROM readiness_logs
         WHERE member_id = ${r.memberId} AND log_date = ${r.logDate}::date
@@ -575,6 +636,190 @@ async function seed() {
       WHERE member_id = ${rahulId} AND status = 'cancelled' AND plan_tier = 'basic'
     )
   `;
+
+  console.log("7/7 Seeding initial personalized recovery & nutrition diet plans...");
+  const dietSeeds = [
+    {
+      memberId: rahulId,
+      medicalCondition: "Lower back pain",
+      dietPreference: "Balanced High-Protein",
+      dailyCalories: 2150,
+      proteinG: 135,
+      carbsG: 220,
+      fatsG: 72,
+      hydrationLiters: 3.2,
+      conditionFocusNote:
+        "Anti-inflammatory omega-3, turmeric/curcumin, magnesium, and high leucine protein to soothe lumbar tissue and support core muscle endurance without weight gain.",
+      meals: [
+        {
+          meal_time: "Breakfast (8:00 AM)",
+          title: "Anti-Inflammatory Oats & Egg White Scramble",
+          items: "Rolled oats with walnuts & chia seeds + 3 boiled egg whites + turmeric ginger green tea",
+          calories: 480,
+          protein_g: 30,
+          healing_benefit: "Omega-3 fatty acids & curcumin lower spinal nerve inflammation",
+        },
+        {
+          meal_time: "Lunch (1:30 PM)",
+          title: "Grilled Paneer / Fish Bowl with Quinoa",
+          items: "150g grilled paneer or salmon, 1 cup quinoa, steamed broccoli, spinach & olive oil",
+          calories: 650,
+          protein_g: 42,
+          healing_benefit: "Vitamin D + Magnesium support bone matrix & muscle relaxation",
+        },
+        {
+          meal_time: "Recovery Snack (5:00 PM)",
+          title: "Greek Yogurt & Citrus Collagen Smoothie",
+          items: "200g curd/Greek yogurt, soaked almonds, berries & flaxseed",
+          calories: 320,
+          protein_g: 24,
+          healing_benefit: "Vitamin C & amino acids aid ligament and disc matrix synthesis",
+        },
+        {
+          meal_time: "Dinner (8:00 PM)",
+          title: "Light Moong Dal Khichdi & Stir-Fried Veggies",
+          items: "Lentil rice bowl with bell peppers, sauteed tofu/chicken breast & ginger-garlic",
+          calories: 700,
+          protein_g: 39,
+          healing_benefit: "Easy-to-digest night recovery meal supporting restful sleep",
+        },
+      ],
+      foodsToInclude: ["Salmon / Chia / Walnuts (Omega-3)", "Turmeric + Black Pepper", "Spinach & Leafy Greens (Magnesium)", "Curd, Paneer & Lentils", "Citrus Fruits & Bell Peppers"],
+      foodsToAvoid: ["Deep-fried street snacks (pro-inflammatory trans fats)", "Refined sugary drinks", "Excess caffeine late evening (disrupts sleep recovery)"],
+    },
+    {
+      memberId: snehaId,
+      medicalCondition: "Left knee strain",
+      dietPreference: "Vegetarian",
+      dailyCalories: 1750,
+      proteinG: 105,
+      carbsG: 185,
+      fatsG: 58,
+      hydrationLiters: 3.0,
+      conditionFocusNote:
+        "Calorie-controlled fat loss paired with Vitamin C, plant protein, and anti-inflammatory polyphenols to reduce patellar tendon stress and swelling.",
+      meals: [
+        {
+          meal_time: "Breakfast (8:00 AM)",
+          title: "Moong Chilla with Mint Chutney & Seeds",
+          items: "2 savory green moong dal crepes stuffed with grated paneer + flaxseeds",
+          calories: 410,
+          protein_g: 25,
+          healing_benefit: "Steady blood sugar + joint-friendly plant protein",
+        },
+        {
+          meal_time: "Lunch (1:30 PM)",
+          title: "High-Protein Chickpea & Roasted Veggie Thali",
+          items: "1 cup chana masala, 2 multigrain phulkas, cucumber raita & fresh salad",
+          calories: 560,
+          protein_g: 32,
+          healing_benefit: "High fiber sustains deficit; yogurt probiotics support recovery",
+        },
+        {
+          meal_time: "Evening Snack (5:00 PM)",
+          title: "Amla / Orange & Roasted Makhana",
+          items: "Fresh citrus fruit + 1 bowl roasted fox nuts + green tea",
+          calories: 240,
+          protein_g: 10,
+          healing_benefit: "Rich Vitamin C directly aids collagen tendon repair",
+        },
+        {
+          meal_time: "Dinner (8:00 PM)",
+          title: "Tofu & Mixed Vegetable Clear Broth Bowl",
+          items: "150g sautéed tofu, zucchini, carrots & cauliflower rice with garlic-ginger",
+          calories: 540,
+          protein_g: 38,
+          healing_benefit: "Light low-sodium evening meal helps minimize knee joint fluid retention",
+        },
+      ],
+      foodsToInclude: ["Amla, Oranges & Guava (Vitamin C)", "Moong Dal, Paneer & Tofu", "Ginger & Pineapple (natural anti-inflammatory)", "Almonds & Pumpkin Seeds"],
+      foodsToAvoid: ["High-sodium packaged chips (worsens joint swelling)", "Sugary bakery pastries", "Heavy late-night dairy desserts"],
+    },
+    {
+      memberId: arjunId,
+      medicalCondition: "None",
+      dietPreference: "Balanced High-Protein",
+      dailyCalories: 2650,
+      proteinG: 165,
+      carbsG: 310,
+      fatsG: 80,
+      hydrationLiters: 3.5,
+      conditionFocusNote:
+        "Hypertrophy surplus focusing on timed peri-workout complex carbohydrates and complete protein for lean muscle accretion.",
+      meals: [
+        {
+          meal_time: "Breakfast (7:30 AM)",
+          title: "Protein Oats & Whole Eggs",
+          items: "80g oats, 1 banana, 2 tbsp peanut butter + 4 boiled eggs",
+          calories: 680,
+          protein_g: 38,
+          healing_benefit: "Sustained morning amino acid availability",
+        },
+        {
+          meal_time: "Lunch (1:00 PM)",
+          title: "Herb Chicken / Soya Rice Power Bowl",
+          items: "200g grilled chicken or soya chunks, brown rice, black beans & avocado",
+          calories: 820,
+          protein_g: 56,
+          healing_benefit: "Replenishes muscle glycogen for strength progression",
+        },
+        {
+          meal_time: "Post-Workout (6:00 PM)",
+          title: "Whey / Pea Protein Shake + Banana",
+          items: "1.5 scoops protein powder blended with cold water & 1 ripe banana",
+          calories: 340,
+          protein_g: 36,
+          healing_benefit: "Rapid post-training muscle protein synthesis",
+        },
+        {
+          meal_time: "Dinner (8:30 PM)",
+          title: "Grilled Fish / Paneer with Sweet Potato",
+          items: "180g protein source, roasted sweet potato & steamed green beans",
+          calories: 810,
+          protein_g: 35,
+          healing_benefit: "Complex carbs & potassium aid overnight recovery",
+        },
+      ],
+      foodsToInclude: ["Eggs, Chicken / Soya / Paneer", "Sweet Potatoes & Brown Rice", "Avocado & Olive Oil", "Bananas & Berries"],
+      foodsToAvoid: ["Alcohol around heavy lift days", "Skipping post-workout protein window"],
+    },
+  ];
+
+  for (const d of dietSeeds) {
+    await sql`
+      INSERT INTO diet_plans (
+        member_id,
+        medical_condition,
+        diet_preference,
+        daily_calories,
+        protein_g,
+        carbs_g,
+        fats_g,
+        hydration_liters,
+        condition_focus_note,
+        meals,
+        foods_to_include,
+        foods_to_avoid,
+        updated_at
+      )
+      VALUES (
+        ${d.memberId},
+        ${d.medicalCondition},
+        ${d.dietPreference},
+        ${d.dailyCalories},
+        ${d.proteinG},
+        ${d.carbsG},
+        ${d.fatsG},
+        ${d.hydrationLiters},
+        ${d.conditionFocusNote},
+        ${JSON.stringify(d.meals)}::jsonb,
+        ${JSON.stringify(d.foodsToInclude)}::jsonb,
+        ${JSON.stringify(d.foodsToAvoid)}::jsonb,
+        NOW()
+      )
+      ON CONFLICT (member_id) DO NOTHING
+    `;
+  }
 
   console.log("FitSync AI database schema applied and demo data seeded successfully!");
 }

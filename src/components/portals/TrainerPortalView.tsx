@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StitchTopNav } from "@/components/StitchTopNav";
+import { AvoidWorkoutsAndTipsPanel } from "@/components/portals/AvoidWorkoutsAndTipsPanel";
+import { DietPlanSection } from "@/components/portals/DietPlanSection";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth, useMembers, useTrainers, useWorkoutPlan } from "@/hooks";
 import { getTierLabel, hasAiPlanGeneratorAccess } from "@/lib/subscriptions";
@@ -185,10 +187,15 @@ export function TrainerPortalView() {
   const {
     activePlan,
     stats,
+    dietPlan,
+    latestAvoidWorkouts,
+    latestRecoveryTips,
+    latestConditionNote,
     mutating,
     error,
     createPlan,
     generatePlan,
+    generateDiet,
     updatePlan,
   } = useWorkoutPlan(targetMember?.id);
 
@@ -514,32 +521,54 @@ export function TrainerPortalView() {
         {topAlert && !alertDismissed ? (
           <section
             aria-label="Recovery alert"
-            className="animate-slide-down bg-terracotta-container border border-light-outline-variant border-l-4 border-l-terracotta-amber rounded-lg px-4 py-3.5 flex items-center justify-between gap-4 shadow-sm"
+            className="animate-slide-down bg-terracotta-container border border-light-outline-variant border-l-4 border-l-terracotta-amber rounded-lg px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
               <span
-                className="material-symbols-outlined text-[20px] text-on-terracotta-container shrink-0"
+                className="material-symbols-outlined text-[20px] text-on-terracotta-container shrink-0 mt-0.5"
                 aria-hidden="true"
               >
                 notifications_active
               </span>
-              <p className="font-body text-body-md text-on-terracotta-container">
-                <strong className="font-semibold">Attention Needed:</strong>{" "}
-                {topAlert.member_name} logged {topAlert.soreness_score}/5 soreness &amp;{" "}
-                {topAlert.sleep_score}/5 sleep ({topAlert.log_date}).{" "}
-                {topAlert.ai_adjustment_note}
-              </p>
+              <div className="flex flex-col gap-1">
+                <p className="font-body text-body-md text-on-terracotta-container">
+                  <strong className="font-semibold">Medical / Readiness Alert:</strong>{" "}
+                  {topAlert.member_name} ({topAlert.log_date}) · Sleep{" "}
+                  {topAlert.sleep_score}/5 · Soreness {topAlert.soreness_score}/5
+                  {topAlert.medical_condition ? ` · Condition: ${topAlert.medical_condition}` : ""}
+                </p>
+                {topAlert.issue_description ? (
+                  <p className="font-body text-label-md text-on-terracotta-container italic">
+                    Member note: &ldquo;{topAlert.issue_description}&rdquo;
+                  </p>
+                ) : null}
+                <p className="font-body text-label-md text-on-terracotta-container">
+                  {topAlert.ai_adjustment_note}
+                  {topAlert.avoid_workouts?.length
+                    ? ` · Flagged ${topAlert.avoid_workouts.length} exercises to avoid.`
+                    : ""}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              aria-label="Dismiss alert"
-              onClick={() => setAlertDismissed(true)}
-              className="w-8 h-8 rounded bg-light-surface text-on-terracotta-container border border-light-outline-variant hover:bg-light-surface-container-low flex items-center justify-center shrink-0"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={() => setSelectedMemberId(topAlert.member_id)}
+                className="px-3 py-1.5 rounded bg-sage-green text-light-on-primary font-label text-label-sm font-semibold hover:bg-sage-green-hover"
+              >
+                Open Client Plan →
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss alert"
+                onClick={() => setAlertDismissed(true)}
+                className="w-8 h-8 rounded bg-light-surface text-on-terracotta-container border border-light-outline-variant hover:bg-light-surface-container-low flex items-center justify-center shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
           </section>
         ) : null}
 
@@ -1140,6 +1169,28 @@ export function TrainerPortalView() {
             )}
           </section>
         </div>
+
+        {/* Selected Client Contraindications & Diet Alignment */}
+        {targetMember ? (
+          <div className="flex flex-col gap-5">
+            <AvoidWorkoutsAndTipsPanel
+              avoidWorkouts={latestAvoidWorkouts}
+              recoveryTips={latestRecoveryTips}
+              conditionLabel={latestConditionNote}
+              title={`Workouts ${targetMember.full_name} Must Avoid (With Pictures) & Safety Tips`}
+            />
+            <DietPlanSection
+              dietPlan={dietPlan}
+              hasAiAccess={true}
+              isTrainerView={true}
+              mutating={mutating}
+              medicalCondition={injuriesInput}
+              issueDescription={healthNotesInput}
+              fitnessGoal={goalInput}
+              onGenerateDiet={generateDiet}
+            />
+          </div>
+        ) : null}
 
         {/* Published / Draft Toast */}
         {publishToast ? (

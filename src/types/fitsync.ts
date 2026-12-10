@@ -185,6 +185,64 @@ export interface WorkoutPlan {
   trainer_name?: string;
 }
 
+export type AvoidPictureKey =
+  | "spinal_loading"
+  | "spinal_flexion_twist"
+  | "high_impact_jumping"
+  | "deep_knee_shear"
+  | "fracture_weight_bearing"
+  | "overhead_shoulder_stress"
+  | "high_cardiac_strain"
+  | "heavy_compound_strain";
+
+export interface AvoidedWorkoutItem {
+  name: string;
+  body_part: string;
+  reason: string;
+  picture_key: AvoidPictureKey;
+}
+
+export type DietPreference =
+  | "Balanced High-Protein"
+  | "Vegetarian"
+  | "Eggetarian"
+  | "Non-Vegetarian"
+  | "Vegan";
+
+export interface DietMealItem {
+  meal_time: string;
+  title: string;
+  items: string;
+  calories: number;
+  protein_g: number;
+  healing_benefit: string;
+}
+
+export interface DietPlan {
+  id: string;
+  member_id: string;
+  medical_condition: string | null;
+  diet_preference: string;
+  daily_calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fats_g: number;
+  hydration_liters: number;
+  condition_focus_note: string | null;
+  meals: DietMealItem[];
+  foods_to_include: string[];
+  foods_to_avoid: string[];
+  updated_at: string;
+}
+
+export interface GenerateDietPlanInput {
+  memberId?: string;
+  medicalCondition?: string;
+  issueDescription?: string;
+  dietPreference: DietPreference | string;
+  fitnessGoal?: string;
+}
+
 export interface ReadinessLog {
   id: string;
   member_id: string;
@@ -192,7 +250,12 @@ export interface ReadinessLog {
   sleep_score: number;
   soreness_score: number;
   trainer_notified: boolean;
+  medical_condition?: string | null;
+  issue_description?: string | null;
+  avoid_workouts?: AvoidedWorkoutItem[];
+  recovery_tips?: string[];
   ai_adjustment_note: string | null;
+  created_at?: string;
   member_name?: string;
 }
 
@@ -266,6 +329,10 @@ export interface RebalanceWorkoutInput {
   memberId: string;
   sleepScore: number;
   sorenessScore: number;
+  medicalCondition?: string;
+  issueDescription?: string;
+  dietPreference?: string;
+  includeDietRefresh?: boolean;
   dayName?: string;
   notes?: string;
   mode?: "auto_rebalance" | "log_only";
@@ -330,6 +397,9 @@ export interface RebalanceWorkoutResult {
   readiness_log: ReadinessLog;
   workout_plan: WorkoutPlan | null;
   adjusted_day: WorkoutRoutineDay | null;
+  avoid_workouts: AvoidedWorkoutItem[];
+  recovery_tips: string[];
+  diet_plan?: DietPlan | null;
 }
 
 export interface ToggleExerciseInput {
@@ -369,6 +439,10 @@ export interface WorkoutStats {
     sleep_score: number;
     soreness_score: number;
     trainer_notified: boolean;
+    medical_condition?: string | null;
+    issue_description?: string | null;
+    avoid_workouts?: AvoidedWorkoutItem[];
+    recovery_tips?: string[];
     ai_adjustment_note: string | null;
   }>;
   trainer_alerts: Array<{
@@ -378,6 +452,10 @@ export interface WorkoutStats {
     log_date: string;
     sleep_score: number;
     soreness_score: number;
+    medical_condition?: string | null;
+    issue_description?: string | null;
+    avoid_workouts?: AvoidedWorkoutItem[];
+    recovery_tips?: string[];
     ai_adjustment_note: string | null;
   }>;
 }

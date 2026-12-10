@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { StitchTopNav } from "@/components/StitchTopNav";
+import { AvoidWorkoutsAndTipsPanel } from "@/components/portals/AvoidWorkoutsAndTipsPanel";
+import { DietPlanSection } from "@/components/portals/DietPlanSection";
 import { MemberIntakeCard } from "@/components/portals/MemberIntakeCard";
 import {
   useAuth,
@@ -99,10 +101,15 @@ export function MemberPortalView() {
   const {
     activePlan,
     stats,
+    dietPlan,
+    latestAvoidWorkouts,
+    latestRecoveryTips,
+    latestConditionNote,
     mutating: planMutating,
     error: planError,
     alertBanner,
     rebalance,
+    generateDiet,
     toggleExercise,
   } = useWorkoutPlan(user?.id);
 
@@ -117,6 +124,10 @@ export function MemberPortalView() {
 
   const [sleepScore, setSleepScore] = useState(4);
   const [sorenessScore, setSorenessScore] = useState(4);
+  const [medicalCondition, setMedicalCondition] = useState(
+    "None / Feeling Healthy"
+  );
+  const [issueDescription, setIssueDescription] = useState("");
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [rebalancingFade, setRebalancingFade] = useState(false);
 
@@ -209,7 +220,15 @@ export function MemberPortalView() {
 
   const sleepInfo = SLEEP_META[sleepScore];
   const sorenessInfo = SORENESS_META[sorenessScore];
-  const needsRecovery = sorenessScore >= 4 || sleepScore <= 2;
+  const hasMedicalCondition =
+    medicalCondition !== "None / Feeling Healthy" &&
+    medicalCondition.trim().toLowerCase() !== "none";
+  const hasIssueDescription = issueDescription.trim().length > 0;
+  const needsRecovery =
+    sorenessScore >= 4 ||
+    sleepScore <= 2 ||
+    hasMedicalCondition ||
+    hasIssueDescription;
 
   const sleepPct = ((sleepScore - 1) / 4) * 100;
   const sorenessPct = ((sorenessScore - 1) / 4) * 100;
@@ -245,13 +264,23 @@ export function MemberPortalView() {
     if (!user?.id) return;
     setRebalancingFade(true);
     try {
-      await rebalance({
+      const res = await rebalance({
         memberId: user.id,
         sleepScore,
         sorenessScore,
+        medicalCondition: hasMedicalCondition ? medicalCondition : undefined,
+        issueDescription: hasIssueDescription ? issueDescription.trim() : undefined,
+        dietPreference: dietPlan?.diet_preference,
+        includeDietRefresh: true,
         dayName: activeDay?.day,
         mode: forceLogOnly || !hasAiRebalance ? "log_only" : "auto_rebalance",
       });
+      if (res.rebalanced && res.adjusted_day && res.workout_plan) {
+        const idx = res.workout_plan.routines.findIndex(
+          (r) => r.day.toLowerCase() === res.adjusted_day!.day.toLowerCase()
+        );
+        if (idx >= 0) setSelectedDayIdx(idx);
+      }
     } finally {
       setTimeout(() => setRebalancingFade(false), 200);
     }
@@ -404,6 +433,70 @@ export function MemberPortalView() {
             </div>
           </div>
 
+          {/* Medical Condition & Problem Description Box */}
+          <div className="bg-light-surface-container-low border border-light-outline-variant rounded-lg p-4 flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <p className="font-title text-title-md text-light-on-surface">
+                  Medical Condition, Fracture, Spinal Issue or Other Problem
+                </p>
+                <p className="font-body text-label-md text-light-on-surface-variant">
+                  Select a condition or describe any pain/problem. Gemini AI adapts today&apos;s workout, alerts your coach, shows workouts to avoid with pictures, and gives healing tips + diet.
+                </p>
+              </div>
+              {hasMedicalCondition ? (
+                <span className="px-2.5 py-1 rounded-full bg-terracotta-container text-on-terracotta-container font-label text-label-sm font-semibold shrink-0 self-start">
+                  Flagged: {medicalCondition}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                "None / Feeling Healthy",
+                "Fracture / Healing Bone",
+                "Spinal Injury / Disc Issue",
+                "Lower Back Pain",
+                "Knee / Ligament Strain",
+                "Shoulder / Rotator Cuff",
+                "Ankle / Wrist Sprain",
+                "Hypertension / Cardiac Caution",
+                "Joint Inflammation / Arthritis",
+              ].map((cond) => {
+                const selected = medicalCondition === cond;
+                return (
+                  <button
+                    key={cond}
+                    type="button"
+                    onClick={() => setMedicalCondition(cond)}
+                    className={`px-3 py-1 rounded-full font-label text-label-sm border transition-colors ${
+                      selected
+                        ? cond.startsWith("None")
+                          ? "bg-sage-green text-light-on-primary border-sage-green font-semibold"
+                          : "bg-terracotta-amber text-on-warning border-terracotta-amber font-semibold"
+                        : "bg-light-surface text-light-on-surface-variant border-light-outline-variant hover:border-sage-green"
+                    }`}
+                  >
+                    {cond}
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Describe Your Problem / Specific Issue (optional)
+              </span>
+              <textarea
+                rows={2}
+                value={issueDescription}
+                onChange={(e) => setIssueDescription(e.target.value)}
+                placeholder="e.g. Recovering from left ankle hairline fracture in walking boot, or sharp lumbar spinal pain when bending forward..."
+                className="rounded border-light-outline-variant font-body text-body-md text-light-on-surface focus:border-sage-green focus:ring-sage-green"
+              />
+            </label>
+          </div>
+
           {/* Alert or Check-in Action Banner */}
           {needsRecovery ? (
             hasAiRebalance ? (
@@ -419,25 +512,29 @@ export function MemberPortalView() {
                   </span>
                   <p className="font-body text-body-md text-on-terracotta-container">
                     <strong className="font-semibold">
-                      Fatigue / soreness detected (Sleep {sleepScore}/5, Soreness{" "}
-                      {sorenessScore}/5).
+                      {hasMedicalCondition
+                        ? `${medicalCondition} reported`
+                        : hasIssueDescription
+                          ? "Health issue described"
+                          : `Fatigue / soreness detected`}{" "}
+                      (Sleep {sleepScore}/5, Soreness {sorenessScore}/5).
                     </strong>{" "}
-                    Let Gemini 3.5 Flash-Lite protect your recovery and notify your coach.
+                    Gemini 3.5 Flash-Lite will adapt your workout, notify your trainer, show workouts to avoid with pictures, and update your healing diet &amp; tips.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={planMutating}
                   onClick={() => void handleCheckIn(false)}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-surface text-on-terracotta-container border border-terracotta-amber font-label text-label-lg shadow-sm hover:bg-terracotta-container transition-all duration-state-change shrink-0 disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-sage-green text-light-on-primary font-label text-label-lg shadow-sm hover:bg-sage-green-hover transition-all duration-state-change shrink-0 disabled:opacity-60"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     auto_awesome
                   </span>
                   <span>
                     {planMutating
-                      ? "Rebalancing..."
-                      : "Auto-Rebalance Today's Workout"}
+                      ? "Analyzing & Adapting..."
+                      : "Analyze Issue & Adapt Plan (AI)"}
                   </span>
                 </button>
               </div>
@@ -451,9 +548,9 @@ export function MemberPortalView() {
                   </span>
                   <p className="font-body text-body-md text-light-on-surface">
                     <strong className="font-semibold">
-                      High fatigue detected — AI Recovery Analysis requires Plus (₹1,000/mo) or Pro (₹2,000/mo).
+                      Medical / fatigue concern noted — AI Adaptation requires Plus (₹1,000/mo) or Pro (₹2,000/mo).
                     </strong>{" "}
-                    Under Basic Training (₹299/mo) you can log your score manually or upgrade to auto-rebalance today&apos;s session and alert your coach.
+                    Under Basic Training (₹299/mo) you can still log your issue to alert your coach or upgrade for instant AI workout adaptation, visual avoid cards &amp; diet plans.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -463,7 +560,7 @@ export function MemberPortalView() {
                     onClick={() => void handleCheckIn(true)}
                     className="px-3.5 py-2 rounded bg-light-surface border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low disabled:opacity-60"
                   >
-                    {planMutating ? "Saving..." : "Log Score Only"}
+                    {planMutating ? "Saving..." : "Log & Notify Coach"}
                   </button>
                   <Link
                     href="/pricing"
@@ -504,6 +601,13 @@ export function MemberPortalView() {
             </div>
           ) : null}
         </section>
+
+        {/* 1B. Workouts to Avoid (With Pictures) & Recovery Tips */}
+        <AvoidWorkoutsAndTipsPanel
+          avoidWorkouts={latestAvoidWorkouts}
+          recoveryTips={latestRecoveryTips}
+          conditionLabel={latestConditionNote}
+        />
 
         {/* Celebratory Banner at 100% */}
         {dayTotal > 0 && dayPct === 100 ? (
@@ -887,6 +991,21 @@ export function MemberPortalView() {
             </section>
           </aside>
         </div>
+
+        {/* 4. Personalized Nutrition & Recovery Diet Plan Section */}
+        <DietPlanSection
+          dietPlan={dietPlan}
+          hasAiAccess={hasAiRebalance}
+          mutating={planMutating}
+          medicalCondition={
+            hasMedicalCondition ? medicalCondition : myProfile?.injuries
+          }
+          issueDescription={
+            issueDescription.trim() || myProfile?.health_notes || undefined
+          }
+          fitnessGoal={myProfile?.fitness_goal}
+          onGenerateDiet={generateDiet}
+        />
       </main>
     </div>
   );

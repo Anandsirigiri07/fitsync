@@ -1,6 +1,8 @@
 import { apiRequest } from "@/services/apiClient";
 import type {
   CreateManualWorkoutPlanInput,
+  DietPlan,
+  GenerateDietPlanInput,
   GenerateWorkoutPlanInput,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
@@ -83,4 +85,27 @@ export async function fetchWorkoutStats(
 ): Promise<WorkoutStats> {
   const qs = memberId ? `?memberId=${encodeURIComponent(memberId)}` : "";
   return apiRequest<WorkoutStats>(`/api/workouts/stats${qs}`);
+}
+
+export async function fetchDietPlan(
+  memberId?: string
+): Promise<DietPlan | null> {
+  const qs = memberId ? `?memberId=${encodeURIComponent(memberId)}` : "";
+  const data = await apiRequest<{ diet_plan: DietPlan | null }>(
+    `/api/ai/diet-plan${qs}`
+  );
+  return data.diet_plan;
+}
+
+export async function generateDietPlan(
+  input: GenerateDietPlanInput
+): Promise<DietPlan> {
+  const data = await apiRequest<{ diet_plan: DietPlan }>(
+    "/api/ai/diet-plan",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+  return data.diet_plan;
 }

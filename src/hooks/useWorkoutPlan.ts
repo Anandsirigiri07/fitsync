@@ -4,15 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   createWorkoutPlan as createWorkoutPlanService,
+  fetchDietPlan,
   fetchWorkoutPlans,
   fetchWorkoutStats,
+  generateDietPlan as generateDietPlanService,
   generateWorkoutPlan as generateWorkoutPlanService,
   rebalanceWorkout as rebalanceWorkoutService,
   toggleExercise as toggleExerciseService,
   updateWorkoutPlan as updateWorkoutPlanService,
 } from "@/services/workoutService";
 import type {
+  AvoidedWorkoutItem,
   CreateManualWorkoutPlanInput,
+  DietPlan,
+  GenerateDietPlanInput,
   GenerateWorkoutPlanInput,
   RebalanceWorkoutInput,
   RebalanceWorkoutResult,
@@ -25,6 +30,10 @@ export interface UseWorkoutPlanResult {
   plans: WorkoutPlan[];
   activePlan: WorkoutPlan | null;
   stats: WorkoutStats | null;
+  dietPlan: DietPlan | null;
+  latestAvoidWorkouts: AvoidedWorkoutItem[];
+  latestRecoveryTips: string[];
+  latestConditionNote: string | null;
   loading: boolean;
   mutating: boolean;
   error: string | null;
@@ -39,6 +48,9 @@ export interface UseWorkoutPlanResult {
   rebalance: (
     input: Omit<RebalanceWorkoutInput, "memberId"> & { memberId?: string }
   ) => Promise<RebalanceWorkoutResult>;
+  generateDiet: (
+    input: Omit<GenerateDietPlanInput, "memberId"> & { memberId?: string }
+  ) => Promise<DietPlan>;
   toggleExercise: (
     day: string,
     exerciseId: string,
@@ -59,6 +71,14 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
 
   const [plans, setPlans] = useState<WorkoutPlan[]>([]);
   const [stats, setStats] = useState<WorkoutStats | null>(null);
+  const [dietPlan, setDietPlan] = useState<DietPlan | null>(null);
+  const [avoidOverrides, setAvoidOverrides] = useState<AvoidedWorkoutItem[] | null>(
+    null
+  );
+  const [tipsOverrides, setTipsOverrides] = useState<string[] | null>(null);
+  const [conditionNoteOverride, setConditionNoteOverride] = useState<string | null>(
+    null
+  );
   const [loading, setLoading] = useState<boolean>(Boolean(resolvedMemberId));
   const [mutating, setMutating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,10 +87,17 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
   const clearAlert = useCallback(() => setAlertBanner(null), []);
   const clearError = useCallback(() => setError(null), []);
 
+  useEffect(() => {
+    setAvoidOverrides(null);
+    setTipsOverrides(null);
+    setConditionNoteOverride(null);
+  }, [resolvedMemberId]);
+
   const refetch = useCallback(async () => {
     if (!resolvedMemberId) {
       setPlans([]);
       setStats(null);
+      setDietPlan(null);
       setLoading(false);
       return;
     }
@@ -78,12 +105,14 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     setLoading(true);
     setError(null);
     try {
-      const [fetchedPlans, fetchedStats] = await Promise.all([
+      const [fetchedPlans, fetchedStats, fetchedDiet] = await Promise.all([
         fetchWorkoutPlans({ memberId: resolvedMemberId }),
         fetchWorkoutStats(resolvedMemberId),
+        fetchDietPlan(resolvedMemberId).catch(() => null),
       ]);
       setPlans(fetchedPlans);
       setStats(fetchedStats);
+      setDietPlan(fetchedDiet);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load workout plan"
@@ -105,6 +134,42 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     if (plans.length === 0) return null;
     return plans[0] ?? null;
   }, [plans]);
+
+  const latestAvoidWorkouts = useMemo(() => {
+    if (avoidOverrides && avoidOverrides.length > 0) return avoidOverrides;
+    const logs = stats?.weekly_readiness ?? [];
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if ((logs[i].avoid_workouts?.length ?? 0) > 0) {
+        return logs[i].avoid_workouts ?? [];
+      }
+    }
+    return [];
+  }, [avoidOverrides, stats?.weekly_readiness]);
+
+  const latestRecoveryTips = useMemo(() => {
+    if (tipsOverrides && tipsOverrides.length > 0) return tipsOverrides;
+    const logs = stats?.weekly_readiness ?? [];
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if ((logs[i].recovery_tips?.length ?? 0) > 0) {
+        return logs[i].recovery_tips ?? [];
+      }
+    }
+    return [];
+  }, [tipsOverrides, stats?.weekly_readiness]);
+
+  const latestConditionNote = useMemo(() => {
+    if (conditionNoteOverride) return conditionNoteOverride;
+    const logs = stats?.weekly_readiness ?? [];
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if (
+        (logs[i].avoid_workouts?.length ?? 0) > 0 ||
+        (logs[i].recovery_tips?.length ?? 0) > 0
+      ) {
+        return logs[i].medical_condition || logs[i].issue_description || null;
+      }
+    }
+    return null;
+  }, [conditionNoteOverride, stats?.weekly_readiness]);
 
   const createPlan = useCallback(
     async (
@@ -193,6 +258,22 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
         if (result.alert_banner) {
           setAlertBanner(result.alert_banner);
         }
+        if (result.avoid_workouts?.length) {
+          setAvoidOverrides(result.avoid_workouts);
+        }
+        if (result.recovery_tips?.length) {
+          setTipsOverrides(result.recovery_tips);
+        }
+        if (input.medicalCondition || input.issueDescription) {
+          setConditionNoteOverride(
+            [input.medicalCondition, input.issueDescription]
+              .filter(Boolean)
+              .join(" — ")
+          );
+        }
+        if (result.diet_plan) {
+          setDietPlan(result.diet_plan);
+        }
         await refetch();
         return result;
       } catch (err) {
@@ -205,6 +286,38 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
       }
     },
     [refetch, resolvedMemberId]
+  );
+
+  const generateDiet = useCallback(
+    async (
+      input: Omit<GenerateDietPlanInput, "memberId"> & { memberId?: string }
+    ) => {
+      const targetMemberId = input.memberId ?? resolvedMemberId;
+      if (!targetMemberId) {
+        const msg = "memberId is required to generate a diet plan.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      setMutating(true);
+      setError(null);
+      try {
+        const plan = await generateDietPlanService({
+          ...input,
+          memberId: targetMemberId,
+        });
+        setDietPlan(plan);
+        return plan;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Failed to generate diet plan";
+        setError(msg);
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [resolvedMemberId]
   );
 
   const toggleExercise = useCallback(
@@ -306,6 +419,10 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     plans,
     activePlan,
     stats,
+    dietPlan,
+    latestAvoidWorkouts,
+    latestRecoveryTips,
+    latestConditionNote,
     loading,
     mutating,
     error,
@@ -314,6 +431,7 @@ export function useWorkoutPlan(memberId?: string): UseWorkoutPlanResult {
     createPlan,
     generatePlan,
     rebalance,
+    generateDiet,
     toggleExercise,
     updatePlan,
     publishPlan,

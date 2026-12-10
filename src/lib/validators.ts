@@ -116,9 +116,21 @@ export const rebalanceWorkoutSchema = z.object({
   memberId: uuidSchema,
   sleepScore: z.coerce.number().int().min(1).max(5),
   sorenessScore: z.coerce.number().int().min(1).max(5),
+  medicalCondition: z.string().trim().max(250).optional(),
+  issueDescription: z.string().trim().max(1000).optional(),
+  dietPreference: z.string().trim().max(80).optional(),
+  includeDietRefresh: z.boolean().optional().default(true),
   dayName: z.string().trim().optional(),
   notes: z.string().trim().optional(),
   mode: z.enum(["auto_rebalance", "log_only"]).optional().default("auto_rebalance"),
+});
+
+export const generateDietPlanSchema = z.object({
+  memberId: uuidSchema.optional(),
+  medicalCondition: z.string().trim().max(250).optional(),
+  issueDescription: z.string().trim().max(1000).optional(),
+  dietPreference: z.string().trim().min(2).max(80).default("Balanced High-Protein"),
+  fitnessGoal: z.string().trim().max(200).optional(),
 });
 
 export const updateSubscriptionSchema = z.object({

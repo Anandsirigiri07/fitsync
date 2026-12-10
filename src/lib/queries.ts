@@ -3,12 +3,15 @@ import { HttpError } from "@/lib/http";
 import { getPlanPrice, SUBSCRIPTION_PLAN_LIST } from "@/lib/subscriptions";
 import type {
   AssignTrainerInput,
+  AvoidedWorkoutItem,
   Booking,
   BookSessionResult,
   CancelBookingResult,
   CreateMemberInput,
   CreateScheduleInput,
   CreateTrainerInput,
+  DietMealItem,
+  DietPlan,
   MemberSubscriptionRecord,
   MemberWithTrainer,
   MySubscriptionResponse,
@@ -1033,11 +1036,49 @@ export async function toggleExerciseCompletion(params: {
   });
 }
 
+function parseJsonArray<T>(raw: unknown): T[] {
+  if (Array.isArray(raw)) return raw as T[];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function mapDietPlanRow(row: Record<string, unknown>): DietPlan {
+  return {
+    id: String(row.id),
+    member_id: String(row.member_id),
+    medical_condition: row.medical_condition ? String(row.medical_condition) : null,
+    diet_preference: String(row.diet_preference ?? "Balanced High-Protein"),
+    daily_calories: Number(row.daily_calories ?? 2000),
+    protein_g: Number(row.protein_g ?? 120),
+    carbs_g: Number(row.carbs_g ?? 210),
+    fats_g: Number(row.fats_g ?? 65),
+    hydration_liters: Number(row.hydration_liters ?? 3.0),
+    condition_focus_note: row.condition_focus_note
+      ? String(row.condition_focus_note)
+      : null,
+    meals: parseJsonArray<DietMealItem>(row.meals),
+    foods_to_include: parseJsonArray<string>(row.foods_to_include),
+    foods_to_avoid: parseJsonArray<string>(row.foods_to_avoid),
+    updated_at: new Date(String(row.updated_at)).toISOString(),
+  };
+}
+
 export async function insertReadinessLog(params: {
   memberId: string;
   sleepScore: number;
   sorenessScore: number;
   trainerNotified: boolean;
+  medicalCondition?: string | null;
+  issueDescription?: string | null;
+  avoidWorkouts?: AvoidedWorkoutItem[];
+  recoveryTips?: string[];
   aiAdjustmentNote: string;
 }): Promise<ReadinessLog> {
   const sql = getSql();
@@ -1048,7 +1089,12 @@ export async function insertReadinessLog(params: {
       sleep_score,
       soreness_score,
       trainer_notified,
-      ai_adjustment_note
+      medical_condition,
+      issue_description,
+      avoid_workouts,
+      recovery_tips,
+      ai_adjustment_note,
+      created_at
     )
     VALUES (
       ${params.memberId},
@@ -1056,7 +1102,12 @@ export async function insertReadinessLog(params: {
       ${params.sleepScore},
       ${params.sorenessScore},
       ${params.trainerNotified},
-      ${params.aiAdjustmentNote}
+      ${params.medicalCondition ?? null},
+      ${params.issueDescription ?? null},
+      ${JSON.stringify(params.avoidWorkouts ?? [])}::jsonb,
+      ${JSON.stringify(params.recoveryTips ?? [])}::jsonb,
+      ${params.aiAdjustmentNote},
+      NOW()
     )
     RETURNING
       id,
@@ -1065,10 +1116,29 @@ export async function insertReadinessLog(params: {
       sleep_score,
       soreness_score,
       trainer_notified,
-      ai_adjustment_note
-  `) as ReadinessLog[];
+      medical_condition,
+      issue_description,
+      avoid_workouts,
+      recovery_tips,
+      ai_adjustment_note,
+      created_at
+  `) as Array<Record<string, unknown>>;
 
-  return rows[0];
+  const row = rows[0];
+  return {
+    id: String(row.id),
+    member_id: String(row.member_id),
+    log_date: String(row.log_date),
+    sleep_score: Number(row.sleep_score),
+    soreness_score: Number(row.soreness_score),
+    trainer_notified: Boolean(row.trainer_notified),
+    medical_condition: row.medical_condition ? String(row.medical_condition) : null,
+    issue_description: row.issue_description ? String(row.issue_description) : null,
+    avoid_workouts: parseJsonArray<AvoidedWorkoutItem>(row.avoid_workouts),
+    recovery_tips: parseJsonArray<string>(row.recovery_tips),
+    ai_adjustment_note: row.ai_adjustment_note ? String(row.ai_adjustment_note) : null,
+    created_at: row.created_at ? new Date(String(row.created_at)).toISOString() : undefined,
+  };
 }
 
 export async function getWorkoutStats(
@@ -1110,7 +1180,7 @@ export async function getWorkoutStats(
       ? Math.round((completedExercises / totalExercises) * 100)
       : 0;
 
-  const weeklyReadinessRows = (memberId
+  const rawReadinessRows = (memberId
     ? await sql`
         SELECT
           id,
@@ -1118,10 +1188,14 @@ export async function getWorkoutStats(
           sleep_score,
           soreness_score,
           trainer_notified,
+          medical_condition,
+          issue_description,
+          avoid_workouts,
+          recovery_tips,
           ai_adjustment_note
         FROM readiness_logs
         WHERE member_id = ${memberId}
-        ORDER BY log_date ASC, id ASC
+        ORDER BY log_date ASC, created_at ASC, id ASC
         LIMIT 14
       `
     : await sql`
@@ -1131,13 +1205,32 @@ export async function getWorkoutStats(
           sleep_score,
           soreness_score,
           trainer_notified,
+          medical_condition,
+          issue_description,
+          avoid_workouts,
+          recovery_tips,
           ai_adjustment_note
         FROM readiness_logs
-        ORDER BY log_date DESC, id DESC
+        ORDER BY log_date DESC, created_at DESC, id DESC
         LIMIT 14
-      `) as WorkoutStats["weekly_readiness"];
+      `) as Array<Record<string, unknown>>;
 
-  const trainerAlertRows = (await sql`
+  const weeklyReadinessRows: WorkoutStats["weekly_readiness"] = rawReadinessRows.map(
+    (r) => ({
+      id: String(r.id),
+      log_date: String(r.log_date),
+      sleep_score: Number(r.sleep_score),
+      soreness_score: Number(r.soreness_score),
+      trainer_notified: Boolean(r.trainer_notified),
+      medical_condition: r.medical_condition ? String(r.medical_condition) : null,
+      issue_description: r.issue_description ? String(r.issue_description) : null,
+      avoid_workouts: parseJsonArray<AvoidedWorkoutItem>(r.avoid_workouts),
+      recovery_tips: parseJsonArray<string>(r.recovery_tips),
+      ai_adjustment_note: r.ai_adjustment_note ? String(r.ai_adjustment_note) : null,
+    })
+  );
+
+  const rawTrainerAlertRows = (await sql`
     SELECT
       r.id AS log_id,
       r.member_id,
@@ -1145,13 +1238,33 @@ export async function getWorkoutStats(
       r.log_date::text AS log_date,
       r.sleep_score,
       r.soreness_score,
+      r.medical_condition,
+      r.issue_description,
+      r.avoid_workouts,
+      r.recovery_tips,
       r.ai_adjustment_note
     FROM readiness_logs r
     JOIN profiles p ON p.id = r.member_id
     WHERE r.trainer_notified = TRUE
-    ORDER BY r.log_date DESC, r.id DESC
+    ORDER BY r.log_date DESC, r.created_at DESC, r.id DESC
     LIMIT 20
-  `) as WorkoutStats["trainer_alerts"];
+  `) as Array<Record<string, unknown>>;
+
+  const trainerAlertRows: WorkoutStats["trainer_alerts"] = rawTrainerAlertRows.map(
+    (r) => ({
+      log_id: String(r.log_id),
+      member_id: String(r.member_id),
+      member_name: String(r.member_name),
+      log_date: String(r.log_date),
+      sleep_score: Number(r.sleep_score),
+      soreness_score: Number(r.soreness_score),
+      medical_condition: r.medical_condition ? String(r.medical_condition) : null,
+      issue_description: r.issue_description ? String(r.issue_description) : null,
+      avoid_workouts: parseJsonArray<AvoidedWorkoutItem>(r.avoid_workouts),
+      recovery_tips: parseJsonArray<string>(r.recovery_tips),
+      ai_adjustment_note: r.ai_adjustment_note ? String(r.ai_adjustment_note) : null,
+    })
+  );
 
   return {
     member_id: memberId ?? "",
@@ -1165,6 +1278,86 @@ export async function getWorkoutStats(
     weekly_readiness: weeklyReadinessRows,
     trainer_alerts: trainerAlertRows,
   };
+}
+
+export async function getDietPlanForMember(
+  memberId: string
+): Promise<DietPlan | null> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT *
+    FROM diet_plans
+    WHERE member_id = ${memberId}
+    LIMIT 1
+  `) as Array<Record<string, unknown>>;
+
+  if (rows.length === 0) return null;
+  return mapDietPlanRow(rows[0]);
+}
+
+export async function upsertDietPlan(params: {
+  memberId: string;
+  medicalCondition?: string | null;
+  dietPreference: string;
+  dailyCalories: number;
+  proteinG: number;
+  carbsG: number;
+  fatsG: number;
+  hydrationLiters: number;
+  conditionFocusNote: string;
+  meals: DietMealItem[];
+  foodsToInclude: string[];
+  foodsToAvoid: string[];
+}): Promise<DietPlan> {
+  const sql = getSql();
+  const rows = (await sql`
+    INSERT INTO diet_plans (
+      member_id,
+      medical_condition,
+      diet_preference,
+      daily_calories,
+      protein_g,
+      carbs_g,
+      fats_g,
+      hydration_liters,
+      condition_focus_note,
+      meals,
+      foods_to_include,
+      foods_to_avoid,
+      updated_at
+    )
+    VALUES (
+      ${params.memberId},
+      ${params.medicalCondition ?? null},
+      ${params.dietPreference},
+      ${params.dailyCalories},
+      ${params.proteinG},
+      ${params.carbsG},
+      ${params.fatsG},
+      ${params.hydrationLiters},
+      ${params.conditionFocusNote},
+      ${JSON.stringify(params.meals)}::jsonb,
+      ${JSON.stringify(params.foodsToInclude)}::jsonb,
+      ${JSON.stringify(params.foodsToAvoid)}::jsonb,
+      NOW()
+    )
+    ON CONFLICT (member_id) DO UPDATE SET
+      medical_condition = EXCLUDED.medical_condition,
+      diet_preference = EXCLUDED.diet_preference,
+      daily_calories = EXCLUDED.daily_calories,
+      protein_g = EXCLUDED.protein_g,
+      carbs_g = EXCLUDED.carbs_g,
+      fats_g = EXCLUDED.fats_g,
+      hydration_liters = EXCLUDED.hydration_liters,
+      condition_focus_note = EXCLUDED.condition_focus_note,
+      meals = EXCLUDED.meals,
+      foods_to_include = EXCLUDED.foods_to_include,
+      foods_to_avoid = EXCLUDED.foods_to_avoid,
+      updated_at = NOW()
+    RETURNING *
+  `) as Array<Record<string, unknown>>;
+
+  return mapDietPlanRow(rows[0]);
 }
 
 export async function getBookingMemberId(bookingId: string): Promise<string | null> {

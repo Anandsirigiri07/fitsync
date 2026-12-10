@@ -100,8 +100,19 @@ CREATE TABLE IF NOT EXISTS readiness_logs (
   sleep_score INT NOT NULL CHECK (sleep_score BETWEEN 1 AND 5),
   soreness_score INT NOT NULL CHECK (soreness_score BETWEEN 1 AND 5),
   trainer_notified BOOLEAN NOT NULL DEFAULT FALSE,
-  ai_adjustment_note TEXT
+  medical_condition TEXT,
+  issue_description TEXT,
+  avoid_workouts JSONB NOT NULL DEFAULT '[]'::jsonb,
+  recovery_tips JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ai_adjustment_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE readiness_logs ADD COLUMN IF NOT EXISTS medical_condition TEXT;
+ALTER TABLE readiness_logs ADD COLUMN IF NOT EXISTS issue_description TEXT;
+ALTER TABLE readiness_logs ADD COLUMN IF NOT EXISTS avoid_workouts JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE readiness_logs ADD COLUMN IF NOT EXISTS recovery_tips JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE readiness_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE INDEX IF NOT EXISTS idx_readiness_logs_member_date
   ON readiness_logs (member_id, log_date DESC);
@@ -134,3 +145,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriptions_active_member
 
 CREATE INDEX IF NOT EXISTS idx_subscriptions_started_at
   ON subscriptions (started_at ASC);
+
+CREATE TABLE IF NOT EXISTS diet_plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  medical_condition TEXT,
+  diet_preference TEXT NOT NULL DEFAULT 'Balanced High-Protein',
+  daily_calories INT NOT NULL DEFAULT 2000,
+  protein_g INT NOT NULL DEFAULT 120,
+  carbs_g INT NOT NULL DEFAULT 210,
+  fats_g INT NOT NULL DEFAULT 65,
+  hydration_liters NUMERIC(3,1) NOT NULL DEFAULT 3.0,
+  condition_focus_note TEXT,
+  meals JSONB NOT NULL DEFAULT '[]'::jsonb,
+  foods_to_include JSONB NOT NULL DEFAULT '[]'::jsonb,
+  foods_to_avoid JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

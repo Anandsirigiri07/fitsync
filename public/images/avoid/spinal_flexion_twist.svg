@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <rect width="240" height="160" rx="12" fill="#FDF4F0"/>
+  <!-- Ground Mat -->
+  <line x1="36" y1="134" x2="204" y2="134" stroke="#9CA3AF" stroke-width="4" stroke-linecap="round"/>
+  <!-- Torso Twist Silhouette -->
+  <circle cx="88" cy="60" r="12" fill="#6B7280"/>
+  <path d="M92 72 L114 114 L156 104 L176 132" stroke="#4B5563" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Twisting Rotation Arrows -->
+  <path d="M74 86 C64 74, 126 70, 128 88" stroke="#DC2626" stroke-width="3" stroke-dasharray="4 3" stroke-linecap="round"/>
+  <circle cx="106" cy="96" r="20" fill="#DC2626" fill-opacity="0.18" stroke="#DC2626" stroke-width="2"/>
+  <circle cx="198" cy="26" r="16" fill="#DC2626"/>
+  <path d="M190 18 L206 34 M206 18 L190 34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <text x="12" y="152" fill="#991B1B" font-family="system-ui, sans-serif" font-size="11" font-weight="700">SPINAL FLEXION / TWIST · AVOID</text>
+</svg>

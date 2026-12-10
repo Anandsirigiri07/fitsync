@@ -24,13 +24,19 @@ const DEMO_ACCOUNTS: Array<{
   password: string;
 }> = [
   {
-    label: "Rahul (Member · Back Pain)",
+    label: "Rahul (Back Pain · Pro AI ₹2,000)",
     role: "member",
     email: "rahul.verma@fitsync.ai",
     password: "MemberDemo123!",
   },
   {
-    label: "Sneha (Member · Knee Strain)",
+    label: "Arjun (Plus AI ₹1,000)",
+    role: "member",
+    email: "arjun.rao@fitsync.ai",
+    password: "MemberDemo123!",
+  },
+  {
+    label: "Sneha (Knee Strain · Basic ₹299)",
     role: "member",
     email: "sneha.nair@fitsync.ai",
     password: "MemberDemo123!",

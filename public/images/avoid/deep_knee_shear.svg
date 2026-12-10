@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <rect width="240" height="160" rx="12" fill="#FDF4F0"/>
+  <!-- Lunge Silhouette -->
+  <circle cx="114" cy="34" r="11" fill="#6B7280"/>
+  <path d="M114 47 L110 86 L72 104 L68 136" stroke="#4B5563" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M110 86 L146 118 L174 134" stroke="#4B5563" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M96 58 L130 58" stroke="#4B5563" stroke-width="6" stroke-linecap="round"/>
+  <!-- Acute Knee Shear Highlight -->
+  <circle cx="72" cy="104" r="20" fill="#DC2626" fill-opacity="0.2" stroke="#DC2626" stroke-width="2.5"/>
+  <path d="M52 104 L90 96" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="198" cy="26" r="16" fill="#DC2626"/>
+  <path d="M190 18 L206 34 M206 18 L190 34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <text x="12" y="152" fill="#991B1B" font-family="system-ui, sans-serif" font-size="11" font-weight="700">DEEP KNEE SHEAR · AVOID</text>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" fill="none">
+  <rect width="240" height="160" rx="12" fill="#FDF4F0"/>
+  <!-- Healing Bone with Fracture Crack -->
+  <path d="M52 72 C42 64, 34 74, 42 84 C34 94, 44 104, 54 96 L158 96 C168 104, 178 94, 170 84 C178 74, 168 64, 158 72 Z" fill="#F3F4F6" stroke="#4B5563" stroke-width="3"/>
+  <!-- Jagged Fracture Crack -->
+  <path d="M104 68 L112 80 L102 88 L110 99" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="107" cy="84" r="24" fill="#DC2626" fill-opacity="0.16" stroke="#DC2626" stroke-width="2" stroke-dasharray="4 3"/>
+  <!-- Heavy Weight Arrow Down -->
+  <path d="M107 20 L107 52 M97 42 L107 52 L117 42" stroke="#DC2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="198" cy="26" r="16" fill="#DC2626"/>
+  <path d="M190 18 L206 34 M206 18 L190 34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <text x="12" y="152" fill="#991B1B" font-family="system-ui, sans-serif" font-size="11" font-weight="700">FRACTURE SITE LOAD · AVOID</text>
+</svg>
