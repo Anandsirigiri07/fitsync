@@ -14,6 +14,7 @@ interface MemberIntakeCardProps {
   loading: boolean;
   saving: boolean;
   hasActivePlan: boolean;
+  planLoading?: boolean;
   onSaveIntake: (input: UpdateMemberInput) => Promise<MemberWithTrainer>;
 }
 
@@ -58,6 +59,7 @@ export function MemberIntakeCard({
   loading,
   saving,
   hasActivePlan,
+  planLoading = false,
   onSaveIntake,
 }: MemberIntakeCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -85,13 +87,13 @@ export function MemberIntakeCard({
     setHealthNotes(member.health_notes ?? "");
     setPreferredTrainerId(member.assigned_trainer_id ?? trainers[0]?.id ?? "");
 
-    if (!autoOpenedOnce) {
+    if (!autoOpenedOnce && !planLoading) {
       setAutoOpenedOnce(true);
       if (!hasActivePlan) {
         setExpanded(true);
       }
     }
-  }, [member, trainers, hasActivePlan, autoOpenedOnce]);
+  }, [member, trainers, hasActivePlan, planLoading, autoOpenedOnce]);
 
   if (loading && !member) {
     return (

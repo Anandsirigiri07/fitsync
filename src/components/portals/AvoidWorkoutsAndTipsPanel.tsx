@@ -61,7 +61,17 @@ export function AvoidWorkoutsAndTipsPanel({
             </span>
             <span>Workouts Strictly to Avoid (Visual Guide)</span>
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div
+            className={`grid gap-4 ${
+              avoidWorkouts.length <= 1
+                ? "grid-cols-1"
+                : avoidWorkouts.length === 2
+                  ? "grid-cols-1 sm:grid-cols-2"
+                  : avoidWorkouts.length === 3
+                    ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+                    : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+            }`}
+          >
             {avoidWorkouts.map((item, idx) => {
               const visual = resolveAvoidVisual(item.picture_key);
               return (

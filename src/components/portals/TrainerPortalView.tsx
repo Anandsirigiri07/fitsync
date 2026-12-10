@@ -676,8 +676,8 @@ export function TrainerPortalView() {
           <section className="bg-light-surface border border-light-outline-variant rounded-lg p-5 shadow-sm flex flex-col gap-5">
             {/* Builder Header + Action Buttons */}
             <div className="flex flex-col gap-4 pb-4 border-b border-light-outline-variant">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex-1 min-w-0">
+              <div className="flex flex-col gap-3">
+                <div className="min-w-0">
                   <p className="font-label text-label-md text-light-on-surface-variant">
                     {targetMember
                       ? `${targetMember.full_name} · Injuries: ${injuriesInput || "None"}`
@@ -690,7 +690,7 @@ export function TrainerPortalView() {
                       aria-label="Workout Plan Title"
                       value={draftTitle}
                       onChange={(e) => setDraftTitle(e.target.value)}
-                      className="font-headline text-headline-lg text-light-on-surface bg-transparent border-0 border-b border-transparent hover:border-light-outline-variant focus:border-sage-green focus:ring-0 px-0 py-0.5 w-full max-w-md"
+                      className="font-headline text-headline-lg text-light-on-surface bg-transparent border-0 border-b border-transparent hover:border-light-outline-variant focus:border-sage-green focus:ring-0 px-0 py-0.5 flex-1 min-w-[260px]"
                     />
                     {activePlan && !hasUnsavedLocalDraft ? (
                       <span

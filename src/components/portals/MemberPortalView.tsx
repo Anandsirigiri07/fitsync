@@ -105,6 +105,7 @@ export function MemberPortalView() {
     latestAvoidWorkouts,
     latestRecoveryTips,
     latestConditionNote,
+    loading: planLoading,
     mutating: planMutating,
     error: planError,
     alertBanner,
@@ -308,6 +309,7 @@ export function MemberPortalView() {
           loading={memberLoading}
           saving={memberMutating}
           hasActivePlan={Boolean(activePlan)}
+          planLoading={planLoading}
           onSaveIntake={editMember}
         />
 
