@@ -28,9 +28,9 @@ export function getGenAIClient(): GoogleGenAI {
 const exerciseZodSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  sets: z.number().int().min(1).max(12),
+  sets: z.coerce.number().int().min(1).max(12),
   reps: z.string().min(1),
-  rest_seconds: z.number().int().min(0).max(300),
+  rest_seconds: z.coerce.number().int().min(0).max(300),
   form_cue: z.string().min(1),
   completed: z.boolean().default(false),
 });
@@ -59,12 +59,15 @@ const EXERCISE_JSON_SCHEMA = {
   properties: {
     id: { type: "string", description: "Unique short slug ID such as day1-ex1" },
     name: { type: "string", description: "Exercise name" },
-    sets: { type: "integer", minimum: 1, maximum: 10 },
+    sets: { type: "integer", description: "Working sets count (between 1 and 8)" },
     reps: {
       type: "string",
       description: "Repetition or time prescription, e.g. '10-12' or '30 sec per side'",
     },
-    rest_seconds: { type: "integer", minimum: 15, maximum: 240 },
+    rest_seconds: {
+      type: "integer",
+      description: "Rest duration in seconds between sets (between 15 and 240)",
+    },
     form_cue: {
       type: "string",
       description: "Clear biomechanical safety and execution cue",
@@ -72,7 +75,6 @@ const EXERCISE_JSON_SCHEMA = {
     completed: { type: "boolean" },
   },
   required: ["id", "name", "sets", "reps", "rest_seconds", "form_cue", "completed"],
-  additionalProperties: false,
 } as const;
 
 const GENERATED_PLAN_JSON_SCHEMA = {
@@ -84,8 +86,7 @@ const GENERATED_PLAN_JSON_SCHEMA = {
     },
     routines: {
       type: "array",
-      minItems: 1,
-      maxItems: 7,
+      description: "Weekly workout day objects matching the requested training frequency",
       items: {
         type: "object",
         properties: {
@@ -100,18 +101,15 @@ const GENERATED_PLAN_JSON_SCHEMA = {
           is_recovery_adjusted: { type: "boolean" },
           exercises: {
             type: "array",
-            minItems: 3,
-            maxItems: 7,
+            description: "4 to 6 injury-safe exercises for the session",
             items: EXERCISE_JSON_SCHEMA,
           },
         },
         required: ["day", "focus", "is_recovery_adjusted", "exercises"],
-        additionalProperties: false,
       },
     },
   },
   required: ["plan_title", "routines"],
-  additionalProperties: false,
 } as const;
 
 const REBALANCED_DAY_JSON_SCHEMA = {
@@ -123,8 +121,7 @@ const REBALANCED_DAY_JSON_SCHEMA = {
     },
     exercises: {
       type: "array",
-      minItems: 3,
-      maxItems: 6,
+      description: "3 to 5 low-impact active recovery and mobility exercises",
       items: EXERCISE_JSON_SCHEMA,
     },
     ai_adjustment_note: {
@@ -137,7 +134,6 @@ const REBALANCED_DAY_JSON_SCHEMA = {
     },
   },
   required: ["focus", "exercises", "ai_adjustment_note", "alert_banner"],
-  additionalProperties: false,
 } as const;
 
 function parseJsonResponse<T>(rawText: string | undefined, schema: z.ZodType<T>): T {
